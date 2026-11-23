@@ -41,7 +41,16 @@ def lock():
 
 
 def write_status(run, state, summary=None, error=None):
-    data = {"run": run, "state": state, "updated_at": int(time.time()),
+    now = int(time.time())
+    started_at = now if state == "testing" else None
+    if started_at is None:
+        try:
+            previous = json.loads(STATUS.read_bytes())
+            if previous.get("run") == run:
+                started_at = previous.get("started_at")
+        except (OSError, ValueError):
+            pass
+    data = {"run": run, "state": state, "updated_at": now, "started_at": started_at,
             "summary": validate_summary(summary) if summary is not None else None, "error": error}
     selector.replace(STATUS, selector.encode(data), 0o644)
 

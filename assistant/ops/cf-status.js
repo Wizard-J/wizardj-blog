@@ -51,9 +51,6 @@ async function refresh() {
       : operationLabels[operation?.state] || '暂时无法读取操作状态。';
     clearTimeout(poll);
     if (busy || waiting) poll = setTimeout(refresh, 4000);
-    const running = ['activating', 'active'].includes(data.service);
-    const state = running ? '运行中' : data.result === 'success' ? '已结束' : data.result ? '运行失败' : '暂无记录';
-    el('run').textContent = data.started ? `${state} · ${date(data.started * 1000)}` : state;
     el('next').textContent = data.timer_active ? data.next_run || '待计划' : '计划任务未启用';
     el('published').textContent = data.published ? '已发布并通过 HTTPS 校验' : '本轮暂无发布回执';
     el('totals').textContent = data.totals ? `${data.totals.passed} / ${data.totals.tested}` : '暂无汇总';
@@ -62,7 +59,7 @@ async function refresh() {
       data.selected = operation.summary.selected;
       data.sources = operation.summary.sources;
       data.published = operation.summary.published;
-      el('run').textContent = operationLabels[operation.state];
+
       el('published').textContent = data.published ? '已发布并通过 HTTPS 校验' : '本轮暂无发布回执';
       el('publish').title = preparedRun ? '发布当前已验证的测速结果' : '';
       el('totals').textContent = data.totals ? `${data.totals.passed} / ${data.totals.tested}` : '暂无汇总';
@@ -75,7 +72,12 @@ async function refresh() {
     }));
     fillList('rejections', Object.entries(reasons).map(([key, label]) =>
       [label, data.totals ? `${data.totals[key]} 个` : '暂无记录']));
-    el('notice').textContent = `采集于 ${date(data.sampled_at)}（北京时间）`;
+    const started = operation?.run ? operation.started_at : data.started;
+    el('run').textContent = started ? date(started * 1000) : '暂无时间记录';
+    if (operation?.state === 'published' && operation.updated_at) {
+      el('published').textContent = `${date(operation.updated_at * 1000)} · HTTPS 校验通过`;
+    }
+    el('notice').textContent = `状态采集于 ${date(data.sampled_at)}（北京时间）`;
   } catch {
     el('test').disabled = true;
     el('publish').disabled = true;
