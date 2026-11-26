@@ -30,6 +30,232 @@ const personaSwitcher = personaButton.parentElement;
 const isAdmin = location.pathname === "/assistant/admin/";
 const persona = isAdmin || new URL(location.href).searchParams.get("persona") === "wizard" ? "wizard" : "munger";
 const isWizard = persona === "wizard";
+document.querySelectorAll("dialog:not(#assistant-panel)").forEach(dialog => {
+  let outside = false;
+  const onBackdrop = event => {
+    const bounds = dialog.getBoundingClientRect();
+    return event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom);
+  };
+  dialog.addEventListener("pointerdown", event => { outside = onBackdrop(event); });
+  dialog.addEventListener("click", event => {
+    if (outside && onBackdrop(event)) {
+      if (typeof dialog.requestClose === "function") dialog.requestClose();
+      else if (dialog.dispatchEvent(new Event("cancel", {cancelable: true}))) dialog.close();
+    }
+    outside = false;
+  });
+});
+if (!isWizard) setupVoiceCall();
+
+function setupVoiceCall() {
+  const entry = document.querySelector("#voice-button");
+  const dialog = document.querySelector("#voice-dialog");
+  const control = document.querySelector("#voice-toggle");
+  const label = document.querySelector("#voice-status");
+  const audio = document.querySelector("#voice-audio");
+  const panel = dialog.querySelector(".voice-panel");
+  const clock = document.querySelector("#voice-clock");
+  const mute = document.querySelector("#voice-mute");
+  let call = null;
+  let pending = null;
+  let saving = false;
+  entry.hidden = false;
+  entry.addEventListener("click", () => {
+    dialog.showModal();
+    control.click();
+  });
+
+  async function saveTranscript() {
+    if (!pending || saving) return;
+    saving = true;
+    control.disabled = true;
+    show("idle", "正在整理通话纪要…");
+    if (!dialog.open) status.textContent = "正在整理通话纪要…";
+    try {
+      const response = await fetch(apiUrl("voice-transcript"), {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(pending),
+      });
+      if (!response.ok) throw new Error("save failed");
+      const data = await response.json();
+      const sameSession = activeSession === pending.session_id;
+      pending = null;
+      if (sameSession) {
+        rememberSession(data.session_id);
+        await openSession(data.session_id).catch(() => {});
+      }
+      if (dialog.open) show("idle", "通话纪要已保存到聊天");
+      else status.textContent = "通话纪要已保存到聊天";
+      control.textContent = "重新通话";
+    } catch {
+      show("idle", "纪要保存失败，点重试保存。");
+      status.textContent = "通话纪要保存失败；点语音按钮重试，暂勿刷新页面。";
+      control.textContent = "重试保存";
+    } finally {
+      saving = false;
+      control.disabled = false;
+    }
+  }
+
+  function show(state, message) {
+    panel.dataset.state = state;
+    label.textContent = message;
+  }
+
+  function showActivity(current) {
+    if (current.peer?.connectionState !== "connected") return;
+    if (current.hearing && !current.muted) show("hearing", "正在听你说");
+    else if (current.speaking) show("speaking", "老芒格正在说");
+    else if (current.muted) show("connected", "麦克风已静音");
+    else show("connected", "通话中，可以直接说话");
+  }
+
+  mute.addEventListener("click", () => {
+    if (!call?.mic) return;
+    call.muted = !call.muted;
+    call.mic.getAudioTracks().forEach(track => { track.enabled = !call.muted; });
+    mute.setAttribute("aria-pressed", String(call.muted));
+    mute.textContent = call.muted ? "取消静音" : "静音";
+    showActivity(call);
+  });
+
+  function stop(message) {
+    const current = call;
+    call = null;
+    current?.abort.abort();
+    current?.mic?.getTracks().forEach(track => track.stop());
+    current?.peer?.close();
+    clearInterval(current?.clock);
+    audio.srcObject = null;
+    audio.controls = false;
+    clock.hidden = true;
+    clock.textContent = "00:00";
+    mute.hidden = true;
+    mute.textContent = "静音";
+    mute.setAttribute("aria-pressed", "false");
+    show("idle", message);
+    control.textContent = "开始通话";
+    control.dataset.active = "false";
+    if (current) {
+      const turns = [...current.records.values()].flatMap(record =>
+        record.user && record.reply ? [[record.user.slice(0, 4000), record.reply.slice(0, 4000)]] : []
+      ).slice(0, 60);
+      while (turns.length && new TextEncoder().encode(JSON.stringify(turns)).length > 120000) turns.pop();
+      if (turns.length) {
+        pending = {session_id: current.sessionId, turns, call_id: current.id};
+        saveTranscript();
+      }
+    }
+  }
+
+  dialog.addEventListener("close", () => stop("准备通话"));
+  window.addEventListener("pagehide", () => stop("准备通话"));
+  control.addEventListener("click", async () => {
+    if (pending) {
+      await saveTranscript();
+      return;
+    }
+    if (call) {
+      stop("通话已结束");
+      return;
+    }
+    const current = {abort: new AbortController(), sessionId: activeSession, id: crypto.randomUUID(),
+      records: new Map(), responses: new Map()};
+    call = current;
+    control.textContent = "挂断";
+    control.dataset.active = "true";
+    show("connecting", "等待麦克风授权…");
+    let timeout;
+    try {
+      current.mic = await navigator.mediaDevices.getUserMedia({audio: true});
+      if (call !== current) {
+        current.mic.getTracks().forEach(track => track.stop());
+        return;
+      }
+      show("connecting", "正在连接老芒格…");
+      const peer = current.peer = new RTCPeerConnection();
+      timeout = setTimeout(() => {
+        if (call === current) stop("连接超时，请重试。");
+      }, 35000);
+      current.mic.getAudioTracks().forEach(track => peer.addTrack(track, current.mic));
+      peer.ontrack = event => {
+        if (call !== current) return;
+        audio.srcObject = new MediaStream([event.track]);
+        audio.play().catch(() => {
+          if (call === current) {
+            label.textContent = "请点击播放器开始听声音";
+            audio.controls = true;
+          }
+        });
+      };
+      peer.onconnectionstatechange = () => {
+        if (call !== current) return;
+        if (peer.connectionState === "connected") {
+          clearTimeout(timeout);
+          showActivity(current);
+          mute.hidden = false;
+          if (!current.clock) {
+            const start = Date.now();
+            clock.hidden = false;
+            current.clock = setInterval(() => {
+              const elapsed = Math.floor((Date.now() - start) / 1000);
+              clock.textContent = [Math.floor(elapsed / 60), elapsed % 60].map(value => String(value).padStart(2, "0")).join(":");
+            }, 500);
+          }
+        } else if (peer.connectionState === "failed") {
+          stop("语音连接中断，请重试。");
+        } else if (peer.connectionState === "disconnected") {
+          show("connecting", "语音网络暂时断开…");
+        }
+      };
+      const events = peer.createDataChannel("oai-events");
+      events.addEventListener("message", event => {
+        if (call !== current) return;
+        let data;
+        try { data = JSON.parse(event.data); } catch { return; }
+        const {type} = data;
+        if (type === "input_audio_buffer.committed") {
+          current.latest = data.item_id;
+          if (!current.records.has(data.item_id)) current.records.set(data.item_id, {});
+        } else if (type === "conversation.item.input_audio_transcription.completed") {
+          const record = current.records.get(data.item_id);
+          if (record) record.user = data.transcript?.trim();
+        } else if (type === "response.created" && current.latest) {
+          current.responses.set(data.response.id, current.latest);
+        } else if (type === "response.done" && data.response.status === "completed") {
+          const record = current.records.get(current.responses.get(data.response.id));
+          const reply = (data.response.output || []).flatMap(item => item.content || [])
+            .map(part => part.transcript || part.text || "").join("").trim();
+          if (record && reply) record.reply = reply;
+        }
+        if (type === "input_audio_buffer.speech_started") current.hearing = true;
+        else if (type === "input_audio_buffer.speech_stopped") current.hearing = false;
+        else if (type === "output_audio_buffer.started") current.speaking = true;
+        else if (type === "output_audio_buffer.stopped" || type === "output_audio_buffer.cleared") current.speaking = false;
+        else return;
+        showActivity(current);
+      });
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      const response = await fetch(apiUrl("realtime"), {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({sdp: offer.sdp, session_id: current.sessionId}),
+        signal: current.abort.signal,
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "暂时无法建立语音连接");
+      if (call === current) await peer.setRemoteDescription({type: "answer", sdp: data.sdp});
+    } catch (error) {
+      clearTimeout(timeout);
+      if (call === current) stop(error.name === "NotAllowedError" ? "没有麦克风权限，请允许后重试。" : error.message);
+    }
+  });
+}
+
+
 const sessionKey = "wizardj." + persona + ".session";
 const maxContextCharacters = 32_000;
 const profile = isWizard ? {
@@ -421,7 +647,22 @@ function addMessage(role, content, timestamp, searches = []) {
   meta.textContent = role === "assistant" ? profile.name : "你";
   if (timestamp) {
     const date = new Date(timestamp);
-    if (!Number.isNaN(date.valueOf())) meta.textContent += " · " + clock.format(date);
+    if (!Number.isNaN(date.valueOf())) {
+      meta.textContent += " · " + clock.format(date);
+      meta.title = new Intl.DateTimeFormat("zh-CN", {dateStyle: "full", timeStyle: "short"}).format(date);
+      const day = new Intl.DateTimeFormat("zh-CN", {dateStyle: "long"});
+      row.dataset.day = day.format(date);
+      if (conversation.lastElementChild?.dataset.day !== row.dataset.day) {
+        const divider = document.createElement("div");
+        divider.className = "message-date";
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+        divider.textContent = row.dataset.day === day.format(new Date()) ? "今天" :
+          row.dataset.day === day.format(yesterday) ? "昨天" : row.dataset.day;
+        divider.title = row.dataset.day;
+        conversation.append(divider);
+      }
+    }
   }
   const text = document.createElement("div");
   text.className = "message-content";
@@ -773,6 +1014,7 @@ form.addEventListener("submit", async (event) => {
     else if (!answer.sources.children.length) {
       answer.row.remove();
       userRow.remove();
+      if (conversation.lastElementChild?.classList.contains("message-date")) conversation.lastElementChild.remove();
     }
     welcome.hidden = Boolean(conversation.children.length);
     status.textContent = chatStream.signal.aborted ? "已停止接收回复。" : error.message;

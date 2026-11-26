@@ -80,6 +80,9 @@
         <label for="question" class="sr-only">你想分析什么问题？</label>
         <textarea id="question" maxlength="4000" rows="2" required placeholder="说说你想分析的问题…"></textarea>
         <button class="toolbar-button" id="stop-chat" type="button" hidden>停止接收</button>
+        <button class="toolbar-button voice-entry" id="voice-button" type="button" aria-label="语音通话" title="语音通话" aria-haspopup="dialog" hidden>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></svg>
+        </button>
         <button class="send" type="submit" aria-label="发送" title="发送">➤</button>
       </div>
       <p class="keyboard-hint">Enter 发送，Shift + Enter 换行</p>
@@ -303,6 +306,24 @@
         <span class="context-hint" id="publish-hint" hidden>确认后，文章会在公开博客上可见。</span>
       </div>
     </section>
+  </dialog>
+  <dialog class="tool-dialog voice-dialog" id="voice-dialog" aria-labelledby="voice-title">
+    <header class="dialog-header">
+      <h2 id="voice-title">与老芒格通话</h2>
+      <form method="dialog"><button class="toolbar-button">关闭</button></form>
+    </header>
+    <div class="voice-panel" data-state="idle">
+      <span class="voice-badge">ASH · AI 语音</span>
+      <div class="voice-orb"><img src="/assistant/munger.jpeg" alt="" width="104" height="104"></div>
+      <p class="voice-state" id="voice-status" role="status">准备通话</p>
+      <p class="voice-clock" id="voice-clock" hidden>00:00</p>
+      <audio id="voice-audio" autoplay></audio>
+      <div class="voice-actions">
+        <button class="toolbar-button" id="voice-mute" type="button" aria-pressed="false" hidden>静音</button>
+        <button class="toolbar-button voice-action" id="voice-toggle" type="button">开始通话</button>
+      </div>
+      <p class="voice-privacy">挂断后保存通话纪要 · 不保存音频或逐句转写</p>
+    </div>
   </dialog>
 </body>
 </html>

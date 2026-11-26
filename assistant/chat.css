@@ -27,6 +27,27 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.input-bar .voice-entry { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; }
+.voice-dialog.tool-dialog { width: min(500px, calc(100% - 24px)); overflow: auto; color: #f3f7ff; background: #101e34; border-color: #36506b; }
+.voice-dialog .dialog-header { border-color: #36506b; }
+.voice-dialog .toolbar-button { color: #f3f7ff; background: #243b56; border-color: #4a6582; }
+.voice-panel { padding: 24px var(--panel-padding) 20px; text-align: center; background: radial-gradient(ellipse at 50% 35%, #254c6b, transparent 62%); }
+.voice-badge { color: #c7ddf1; font-size: .75rem; letter-spacing: .1em; }
+.voice-orb { position: relative; display: grid; place-items: center; isolation: isolate; width: 104px; height: 104px; margin: 30px auto; }
+.voice-orb img { border-radius: 50%; object-fit: cover; }
+.voice-orb::before, .voice-orb::after { content: ""; position: absolute; inset: -8px; z-index: -1; border: 1px solid #86cafa; border-radius: 50%; opacity: .42; }
+.voice-orb::after { inset: -19px; opacity: .22; }
+.voice-panel:is([data-state="connecting"], [data-state="speaking"], [data-state="hearing"]) .voice-orb::before { animation: voice-ripple 1.7s ease-out infinite; }
+.voice-panel[data-state="hearing"] .voice-orb::before { border-color: #91e8c8; }
+@keyframes voice-ripple { from { transform: scale(.96); opacity: .85; } to { transform: scale(1.25); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .voice-panel .voice-orb::before { animation: none !important; } }
+.voice-state { margin: 0; font-weight: 600; }
+.voice-clock { margin: 6px 0 0; color: #c7ddf1; font-variant-numeric: tabular-nums; }
+.voice-actions { display: flex; justify-content: center; gap: 12px; margin-top: 22px; }
+.voice-actions .toolbar-button { min-width: 80px; min-height: 44px; border-radius: 24px; }
+.voice-panel .voice-action { min-width: 8rem; background: #245888; }
+.voice-panel .voice-action[data-active="true"] { background: #a6293a; border-color: #e67883; }
+.voice-privacy { margin: 16px 0 0; color: #c7ddf1; font-size: .78rem; }
 body { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; margin: 0; color: var(--text); background: var(--surface); }
 button, textarea { font: inherit; }
 button { cursor: pointer; }
@@ -53,6 +74,8 @@ button:disabled { opacity: .55; cursor: wait; }
 .welcome h1 { margin: 0 0 5px; font-size: 26px; line-height: 1.3; }
 .welcome p { margin: 0; color: var(--muted); line-height: 1.65; }
 .messages { display: grid; gap: 28px; }
+.message-date { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .78rem; }
+.message-date::before, .message-date::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .message-row { min-width: 0; display: flex; align-items: flex-start; gap: 13px; }
 .message-row.user { justify-content: flex-end; padding-left: 16%; }
 .message-row.assistant { padding-right: 8%; }
