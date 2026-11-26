@@ -186,3 +186,12 @@ textarea::placeholder { color: var(--muted); }
 @media (max-width: 600px) {
   .persona-picker { font-size: .9rem; padding-inline: .45rem; }
 }
+
+.admin-content { max-width: 1020px; margin: 0 auto; padding: clamp(24px, 5vw, 56px) 24px; }
+.admin-content h1 { margin: 0 0 24px; font-size: clamp(1.8rem, 4vw, 2.4rem); }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 16px; }
+.admin-grid section { align-self: start; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.admin-grid h2 { padding: 16px 18px; margin: 0; font-size: 1rem; }
+.admin-grid a, .admin-grid button { display: block; width: 100%; padding: 13px 18px; border: 0; border-top: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; text-align: left; text-decoration: none; }
+.admin-grid a:hover, .admin-grid button:hover { color: var(--accent); }
+.admin-grid a:focus-visible, .admin-grid button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }

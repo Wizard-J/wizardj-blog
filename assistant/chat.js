@@ -27,7 +27,8 @@ const contextRetry = document.querySelector("#context-retry");
 const personaButton = document.querySelector("#persona-button");
 const personaOptions = document.querySelector("#persona-options");
 const personaSwitcher = personaButton.parentElement;
-const persona = new URL(location.href).searchParams.get("persona") === "wizard" ? "wizard" : "munger";
+const isAdmin = location.pathname === "/assistant/admin/";
+const persona = isAdmin || new URL(location.href).searchParams.get("persona") === "wizard" ? "wizard" : "munger";
 const isWizard = persona === "wizard";
 const sessionKey = "wizardj." + persona + ".session";
 const maxContextCharacters = 32_000;
@@ -795,7 +796,7 @@ clear.addEventListener("click", () => {
 });
 
 restoreComposer();
-restoreSession();
+const sessionReady = isAdmin ? Promise.resolve() : restoreSession();
 
 const memoryDialog = document.querySelector("#memory-dialog");
 const memoryStatus = document.querySelector("#memory-status");
@@ -1412,8 +1413,25 @@ for (const link of document.querySelectorAll("[data-ops-link]")) {
 }
 
 const entryUrl = new URL(location.href);
-if (entryUrl.searchParams.get("panel") === "tools") {
+if (isAdmin) {
+  document.title = "站长后台";
+  document.querySelector("#admin-home").hidden = false;
+  scrollArea.hidden = document.querySelector(".composer").hidden = true;
+  document.querySelector(".persona-switcher").hidden = true;
+  document.querySelector("#admin-link").textContent = "返回博客";
+  document.querySelector("#admin-link").href = "/";
+  for (const control of [historyButton, toolsButton, clear]) control.hidden = true;
+  for (const button of document.querySelectorAll("[data-admin-tool]")) {
+    button.addEventListener("click", () => {
+      if (showPanel(toolsDialog, button)) document.getElementById(button.dataset.adminTool).click();
+    });
+  }
+}
+const entryPanel = entryUrl.searchParams.get("panel");
+if (!isAdmin && ["tools", "history", "draft"].includes(entryPanel)) {
   entryUrl.searchParams.delete("panel");
   history.replaceState(null, "", entryUrl);
-  showPanel(toolsDialog, toolsButton);
+  if (entryPanel === "history") historyButton.click();
+  else if (entryPanel === "draft") sessionReady.then(() => draftButton.click());
+  else showPanel(toolsDialog, toolsButton);
 }

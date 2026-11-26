@@ -45,6 +45,7 @@ IN_FLIGHT = BoundedSemaphore(1)
 MAX_CONTEXT = 32_000
 PAGES = {
     "/assistant/": ("chat.html", "text/html; charset=utf-8"),
+    "/assistant/admin/": ("chat.html", "text/html; charset=utf-8"),
     "/assistant/chat.js": ("chat.js", "text/javascript; charset=utf-8"),
     "/assistant/wizard.png": ("wizard.png", "image/png"),
     "/assistant/munger.jpeg": ("munger.jpeg", "image/jpeg"),

@@ -27,6 +27,7 @@
       </nav>
     </div>
     <div class="header-actions">
+      <a class="toolbar-button" href="/assistant/admin/" id="admin-link">站长后台</a>
       <button class="toolbar-button" id="history-button" type="button" aria-haspopup="dialog">历史</button>
       <button class="toolbar-button" id="tools-button" type="button" aria-haspopup="dialog">工具</button>
       <form action="/assistant/logout" method="post">
@@ -35,6 +36,32 @@
       <button class="new-chat" id="clear" type="button" aria-label="新建对话"><span aria-hidden="true">＋</span> 新建</button>
     </div>
   </header>
+  <main class="scroll-area admin-home" id="admin-home" hidden>
+    <div class="admin-content">
+      <h1>站长后台</h1>
+      <div class="admin-grid">
+        <section aria-labelledby="admin-content-title">
+          <h2 id="admin-content-title">内容管理</h2>
+          <button type="button" data-admin-tool="articles-button">站内文章</button>
+          <a href="/assistant/?persona=wizard&amp;panel=draft">Hugo 草稿</a>
+          <button type="button" data-admin-tool="tags-button">批量打标</button>
+          <button type="button" data-admin-tool="frontier-button">前沿站试跑</button>
+        </section>
+        <section aria-labelledby="admin-ops-title">
+          <h2 id="admin-ops-title">站点运维</h2>
+          <a href="/assistant/weixin/">微信机器人</a>
+          <a href="/assistant/cf-select/">优选节点</a>
+        </section>
+        <section aria-labelledby="admin-ai-title">
+          <h2 id="admin-ai-title">AI 助手</h2>
+          <a href="/assistant/?persona=wizard">和老巫师聊聊</a>
+          <a href="/assistant/?persona=wizard&amp;panel=history">历史对话</a>
+          <button type="button" data-admin-tool="context-button">上下文</button>
+          <button type="button" data-admin-tool="memory-button">记忆</button>
+        </section>
+      </div>
+    </div>
+  </main>
   <main class="scroll-area" id="scroll-area" tabindex="-1">
     <div class="column">
       <section id="welcome" class="welcome">
