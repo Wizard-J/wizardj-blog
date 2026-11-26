@@ -150,6 +150,7 @@ function returnInPanel() {
   leavePanel(view);
   const previous = currentPanel();
   revealPanelView(previous, "back");
+  if (previous.id === "frontier-dialog") document.querySelector("#frontier-refresh").click();
   const destination = previous.contains(trigger) && trigger.isConnected && !trigger.disabled
     ? trigger : previous.querySelector(".panel-close");
   destination.focus({preventScroll: true});
@@ -1314,96 +1315,78 @@ if (isWizard) {
     }
   });
 
-  const frontierDialog = document.querySelector("#frontier-dialog");
-  const frontierStatus = document.querySelector("#frontier-status");
-  const frontierToolStatus = document.querySelector("#frontier-tool-status");
-  const frontierStart = document.querySelector("#frontier-start");
-  const frontierRefresh = document.querySelector("#frontier-refresh");
-  const frontierDownload = document.querySelector("#frontier-download");
-  const frontierPublish = document.querySelector("#frontier-publish-preview");
-  const frontierKey = "wizardj.wizard.frontierRun";
-  let frontierRun = null;
-  let frontierTimer;
-  let frontierBusy = false;
-  try {
-    frontierRun = sessionStorage.getItem(frontierKey);
-  } catch {
-    // The current tab still displays the result when session storage is unavailable.
-  }
-
-  function setFrontierToolStatus(message) {
-    frontierToolStatus.hidden = !message;
-    frontierToolStatus.textContent = message;
-  }
-
-  function showFrontierRun(run) {
-    setFrontierToolStatus(run.status === "done" ? "草稿已生成"
-      : run.status === "failed" ? "试跑失败" : "试跑中");
-    frontierStart.disabled = run.status === "running";
-    frontierDownload.hidden = run.status !== "done";
-    frontierPublish.hidden = run.status !== "done";
-    frontierRefresh.hidden = run.status !== "running";
-    if (run.status === "done") {
-      frontierDownload.href = apiUrl("frontier/download?id=" + encodeURIComponent(run.id));
-      frontierStatus.textContent = "私有草稿已生成" + (run.title ? " · " + run.title : "。");
-    } else if (run.status === "failed") {
-      frontierStatus.textContent = run.error || "试跑失败，可以重新执行。";
-    } else {
-      const message = "正在抓取来源、生成并核验草稿…";
-      if (frontierStatus.textContent !== message) frontierStatus.textContent = message;
-      frontierTimer = setTimeout(refreshFrontier, 2200);
-    }
-  }
-
-  async function refreshFrontier() {
-    clearTimeout(frontierTimer);
-    if (!frontierRun || frontierBusy) return;
-    frontierBusy = true;
-    frontierRefresh.disabled = true;
-    try {
-      showFrontierRun(await requestJson("frontier/run?id=" + encodeURIComponent(frontierRun)));
-    } catch (error) {
-      frontierStatus.textContent = error.message;
-      setFrontierToolStatus("状态读取失败");
-      frontierStart.disabled = false;
-      frontierRefresh.hidden = false;
-    } finally {
-      frontierBusy = false;
-      frontierRefresh.disabled = false;
-    }
-  }
-
-  document.querySelector("#frontier-button").addEventListener("click", () => {
-    if (showPanel(frontierDialog, document.querySelector("#frontier-button"))) refreshFrontier();
+  const dialog = document.querySelector("#frontier-dialog");
+  const enabled = document.querySelector("#frontier-enabled");
+  const status = document.querySelector("#frontier-status");
+  const start = document.querySelector("#frontier-start");
+  const refresh = document.querySelector("#frontier-refresh");
+  const runs = document.querySelector("#frontier-runs");
+  const time = new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai",
   });
-  frontierRefresh.addEventListener("click", refreshFrontier);
-  frontierPublish.addEventListener("click", () => openPublicationPreview("frontier", frontierRun, frontierPublish));
-  frontierStart.addEventListener("click", async () => {
-    if (frontierBusy) return;
-    clearTimeout(frontierTimer);
-    frontierBusy = frontierStart.disabled = true;
-    frontierRefresh.hidden = frontierDownload.hidden = frontierPublish.hidden = true;
-    frontierStatus.textContent = "正在启动试跑…";
-    setFrontierToolStatus("正在启动…");
-    try {
-      const run = await requestJson("frontier/start", {});
-      frontierRun = run.id;
-      try {
-        sessionStorage.setItem(frontierKey, run.id);
-      } catch {
-        // Continue polling in this tab.
+  let timer;
+  let pending = false;
+  function renderOverview(data) {
+    enabled.checked = data.enabled;
+    enabled.disabled = !data.can_publish && !data.enabled;
+    document.querySelector("#frontier-next").textContent = data.next
+      ? "下次运行 " + time.format(new Date(data.next)) + "（北京时间）" : "自动运行已关闭";
+    start.disabled = data.runs.some(run => run.status === "running");
+    runs.replaceChildren();
+    for (const run of data.runs) {
+      const row = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = run.title || "前沿站任务";
+      const details = document.createElement("p");
+      const phase = run.url ? "已发布" : run.error ? "失败 · " + run.error : run.stage || "已生成草稿";
+      details.textContent = [run.started && time.format(new Date(run.started)),
+        run.edition ? "定时" : "手动", phase,
+        run.source_count && run.source_count + " 篇来源", ...(run.issues || [])].filter(Boolean).join(" · ");
+      row.append(title, details);
+      if (run.status === "done") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "toolbar-button";
+        button.textContent = run.url ? "查看发布记录" : "预览与发布";
+        button.onclick = () => openPublicationPreview("frontier", run.id, button);
+        const link = document.createElement("a");
+        link.className = "toolbar-button";
+        link.textContent = "下载草稿";
+        link.href = apiUrl("frontier/download?id=" + encodeURIComponent(run.id));
+        row.append(button, link);
       }
-      showFrontierRun(run);
-    } catch (error) {
-      frontierStatus.textContent = error.message;
-      setFrontierToolStatus("试跑启动失败");
-      frontierStart.disabled = false;
-      frontierRefresh.hidden = !frontierRun;
-    } finally {
-      frontierBusy = false;
+      runs.append(row);
     }
-  });
-  if (frontierRun) refreshFrontier();
+    status.textContent = data.runs.length ? "" : "暂无运行记录";
+  }
+  async function updateFrontier(action, payload) {
+    if (pending) return;
+    clearTimeout(timer);
+    pending = true;
+    enabled.disabled = start.disabled = refresh.disabled = true;
+    try {
+      if (action) await requestJson("frontier/" + action, payload);
+      renderOverview(await requestJson("frontier/overview"));
+    } catch (error) {
+      status.textContent = error.message;
+      if (action === "schedule") enabled.checked = !payload.enabled;
+    } finally {
+      pending = false;
+      refresh.disabled = false;
+      timer = setTimeout(() => {
+        if (currentPanel() === dialog) updateFrontier();
+      }, start.disabled ? 4000 : 30000);
+    }
+  }
+  function openFrontier(event) {
+    if (showPanel(dialog, event.currentTarget)) updateFrontier();
+  }
+  document.querySelector("#frontier-button").addEventListener("click", openFrontier);
+  document.querySelector("#admin-frontier").addEventListener("click", openFrontier);
+  dialog.addEventListener("panel-leave", () => clearTimeout(timer));
+  enabled.onchange = () => updateFrontier("schedule", {enabled: enabled.checked});
+  start.onclick = () => updateFrontier("start", {});
+  refresh.onclick = () => updateFrontier();
 }
 
 for (const link of document.querySelectorAll("[data-ops-link]")) {

@@ -9,9 +9,12 @@ from datetime import datetime
 from pathlib import Path
 from threading import Thread
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
+import logging
 
-from frontier import collect_sources, generate_article, review_article, write_draft
+from frontier_schedule import BEIJING, FrontierSchedule
+from publisher import PublishError
+from remote_publish import RemotePublishError
+from frontier import collect_sources, generate_article, review_article, revise_article, write_draft
 from model_client import ModelError
 from state import require_private
 
@@ -29,6 +32,9 @@ class FrontierRunner:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         require_private(self.directory.lstat(), stat.S_ISDIR, "Frontier draft directory")
         self.model_lock = model_lock
+        self.schedule = FrontierSchedule(self)
+        self.publish = None
+        self.receipt = lambda identifier: None
 
     def _lock(self):
         descriptor = os.open(self.directory / ".run.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -74,53 +80,100 @@ class FrontierRunner:
         self._state_path(identifier)
         return f"wizard-frontier-{identifier}.md"
 
-    def start(self):
+    def records(self):
+        paths = sorted(self.directory.glob("????????-????-????-????-????????????.json"),
+                       key=lambda path: path.stat().st_mtime_ns, reverse=True)
+        return [self._read_state(path.stem) for path in paths]
+
+    def overview(self):
+        rows = []
+        for run in self.records()[:12]:
+            run = self.status(run["id"])
+            published = self.receipt(run["id"])
+            rows.append({**run, "url": published["url"] if published else None})
+        settings = self.schedule.settings()
+        return {"enabled": settings["enabled"], "next": settings["next"], "runs": rows,
+                "can_publish": self.publish is not None}
+
+    def start(self, *, edition=None, generation=None):
         try:
             lock = self._lock()
         except BlockingIOError:
-            raise ValueError("巫师前沿站已有一次试跑正在进行") from None
+            raise BlockingIOError("已有前沿站任务正在运行") from None
         if not self.model_lock.acquire(blocking=False):
             os.close(lock)
-            raise ValueError("助手正在使用模型，请稍后再试")
-        state = {"id": str(uuid4()), "status": "running"}
+            raise BlockingIOError("助手正在使用模型，请稍后再试")
+        now = datetime.now(BEIJING)
+        state = {"id": str(uuid4()), "status": "running", "stage": "采集来源",
+                 "started": now.isoformat(timespec="seconds"), "edition": edition}
         try:
             self._save_state(state)
-            Thread(target=self._run, args=(state["id"], lock), daemon=True).start()
+            Thread(target=self._run, args=(state.copy(), lock, generation), daemon=True).start()
         except BaseException:
             self.model_lock.release()
             os.close(lock)
             raise
         return state
 
-    def _run(self, identifier, lock):
+    def _run(self, state, lock, generation):
+        identifier = state["id"]
+        draft_ready = False
         try:
-            sources = collect_sources(4)
-            now = datetime.now(ZoneInfo("Asia/Shanghai"))
+            excluded = set()
+            for previous in self.records():
+                if previous.get("sources") and self.receipt(previous["id"]):
+                    excluded.update(previous["sources"])
+            sources = collect_sources(4, excluded)
+            now = datetime.now(BEIJING)
+            state.update(stage="生成文章", source_count=len(sources))
+            self._save_state(state)
             title, content = generate_article(sources, now)
+            state.update(stage="核验来源", title=title)
+            self._save_state(state)
             issues = review_article(title, content, sources)
-
+            if issues and generation and not any("审核不可用" in issue for issue in issues):
+                state.update(stage="按核验意见修订", issues=issues)
+                self._save_state(state)
+                try:
+                    revised_title, revised_body = revise_article(title, content, sources, issues)
+                    issues = review_article(revised_title, revised_body, sources)
+                    title, content = revised_title, revised_body
+                except (ValueError, ModelError, OSError):
+                    issues = [*issues, "本次修订未完成，已保留原稿"]
+            state.update(title=title, review="needs-review" if issues else "passed", issues=issues,
+                         sources=[s.candidate.url for s in sources if s.candidate.url in content])
             with tempfile.TemporaryDirectory(prefix=".draft-", dir=self.directory) as staging:
                 draft = Path(staging) / "draft.md"
                 write_draft(draft, title, content, sources, issues, now)
                 with draft.open("rb") as article:
                     os.fsync(article.fileno())
                 os.link(draft, self.directory / self._filename(identifier))
-            self._save_state({
-                "id": identifier,
-                "status": "done",
-                "title": title,
-                "review": "needs-review" if issues else "passed",
-            })
-        except ModelError as error:
-            self._save_state({"id": identifier, "status": "failed", "error": str(error)})
+            draft_ready = True
+            state.update(stage="待人工复核" if issues else "待发布")
+            self._save_state(state)
+            if generation and not issues:
+                with self.schedule.lock:
+                    settings = self.schedule.settings()
+                    if settings["enabled"] and settings["generation"] == generation:
+                        if self.publish is None:
+                            raise PublishError("发布服务未配置")
+                        state.update(stage="正在发布")
+                        self._save_state(state)
+                        self.publish(identifier, self._read_private(self.directory / self._filename(identifier)))
+                        state.update(stage="已发布")
+            state.update(status="done")
+        except (ModelError, ValueError, PublishError, RemotePublishError) as error:
+            state.update(status="done" if draft_ready else "failed", error=str(error))
         except Exception:
-            self._save_state({
-                "id": identifier, "status": "failed",
-                "error": "未能完成前沿站试跑，请稍后重试。",
-            })
+            logging.exception("Frontier run failed at %s", state["stage"])
+            state.update(status="done" if draft_ready else "failed", error="任务中断，请查看服务日志。")
         finally:
-            self.model_lock.release()
-            os.close(lock)
+            try:
+                state["finished"] = datetime.now(BEIJING).isoformat(timespec="seconds")
+                self._save_state(state)
+            finally:
+                self.model_lock.release()
+                os.close(lock)
 
     def status(self, identifier):
         state = self._read_state(identifier)
@@ -139,11 +192,11 @@ class FrontierRunner:
                     if meta["draft"] is not True:
                         raise ValueError
                     state = {
-                        "id": identifier, "status": "done", "title": meta["title"],
+                        **state, "status": "done", "stage": "任务中断，草稿已恢复", "title": meta["title"],
                         "review": meta["params"]["review"],
                     }
                 except (OSError, ValueError, KeyError):
-                    state = {"id": identifier, "status": "failed", "error": INTERRUPTED}
+                    state.update(status="failed", error=INTERRUPTED)
                 self._save_state(state)
             return state
         finally:

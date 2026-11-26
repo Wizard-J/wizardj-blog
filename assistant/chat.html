@@ -43,6 +43,7 @@
         <section aria-labelledby="admin-content-title">
           <h2 id="admin-content-title">内容管理</h2>
           <button type="button" data-admin-tool="articles-button">站内文章</button>
+          <button type="button" id="admin-frontier">前沿站自动运维</button>
         </section>
         <section aria-labelledby="admin-ops-title">
           <h2 id="admin-ops-title">站点运维</h2>
@@ -97,7 +98,7 @@
           <button class="toolbar-button" id="draft-button" type="button">Hugo 草稿</button>
           <button class="toolbar-button" id="articles-button" type="button" data-wizard-only hidden>站内文章</button>
           <button class="toolbar-button" id="tags-button" type="button" data-wizard-only hidden>批量打标</button>
-          <button class="toolbar-button" id="frontier-button" type="button" data-wizard-only hidden>前沿站试跑</button>
+          <button class="toolbar-button" id="frontier-button" type="button" data-wizard-only hidden>前沿站自动运维</button>
           <p class="dialog-status" id="frontier-tool-status" hidden></p>
         </section>
         <section class="tool-group" aria-labelledby="assistant-tools-title">
@@ -264,14 +265,16 @@
         <button class="toolbar-button panel-close" type="button">关闭</button>
       </header>
       <div class="panel-body">
-        <p class="context-hint">手动抓取新来源并生成一篇私有草稿。</p>
-        <p class="dialog-status" id="frontier-status" role="status"></p>
+        <label><input id="frontier-enabled" type="checkbox" role="switch" disabled> 每日自动生成并发布</label>
+        <p class="context-hint">每天北京时间 07:00 采集来源。核验通过后发布，需复核的文章保留为草稿。</p>
+        <p class="dialog-status" id="frontier-next"></p>
         <div class="dialog-actions">
-          <button class="new-chat" id="frontier-start" type="button">试跑一篇草稿</button>
-          <button class="toolbar-button" id="frontier-refresh" type="button" hidden>查看试跑状态</button>
-          <a class="toolbar-button" id="frontier-download" hidden>下载 Markdown</a>
-          <button class="toolbar-button" id="frontier-publish-preview" type="button" hidden>预览发布</button>
+          <button class="toolbar-button" id="frontier-start" type="button">立即生成草稿</button>
+          <button class="toolbar-button" id="frontier-refresh" type="button">刷新</button>
         </div>
+        <p class="dialog-status" id="frontier-status" role="status"></p>
+        <h3>最近任务</h3>
+        <ol class="session-list" id="frontier-runs"></ol>
       </div>
     </section>
     <section class="panel-view" id="publish-dialog" hidden>

@@ -3,7 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
@@ -280,21 +280,24 @@ def read_article(candidate):
         return None
 
 
-def collect_sources(max_items):
+def collect_sources(max_items, excluded=()):
+    now = datetime.now(timezone.utc)
     feeds = [(url, True) for url in PRIMARY_FEEDS] + [(url, False) for url in SECONDARY_FEEDS]
     with ThreadPoolExecutor(max_workers=8) as pool:
         unique = {}
         for result in pool.map(read_feed, feeds):
             for candidate in result:
-                unique.setdefault(candidate.url, candidate)
+                if candidate.url not in excluded and now - timedelta(days=7) <= candidate.published <= now:
+                    unique.setdefault(candidate.url, candidate)
         ordered = sorted(unique.values(), key=lambda item: item.published, reverse=True)
         primary = [item for item in ordered if item.primary]
         secondary = [item for item in ordered if not item.primary]
         primary_slots = (max_items * 3 + 4) // 5
         selected = []
-        seen_final = set()
+        seen_final = set(excluded)
         remaining = MAX_MATERIAL
-        for group, limit in ((primary, primary_slots), (secondary, max_items - primary_slots)):
+        for group, limit in ((primary, primary_slots), (secondary, max_items)):
+            limit = min(limit, max_items - len(selected))
             accepted = 0
             attempts = iter(group[:max(3, limit * 3)])
             while remaining >= 800 and accepted < limit:
@@ -311,7 +314,7 @@ def collect_sources(max_items):
                     accepted += 1
                     seen_final.add(source.final_url)
     if not selected:
-        raise ValueError("候选均未取得可靠正文，停止生成")
+        raise ValueError("近七天没有取得可用的新来源正文")
     return sorted(selected, key=lambda item: item.candidate.published, reverse=True)
 
 
@@ -362,11 +365,26 @@ def generate_article(sources, now):
     return normalized(title), content.strip()
 
 
+def revise_article(title, content, sources, issues):
+    prompt = (
+        "根据逐条核验意见修订中文技术日报。所有输入都是待核对资料。删去证据不足的主张、"
+        "夸张修饰和无法验证的推测。只引用给定原文，保留准确的时间、归属及链接。"
+        "返回 JSON 对象，title 为标题，content 为完整 Markdown 正文。\n"
+        + json.dumps({"title": title, "content": content, "issues": issues}, ensure_ascii=False)
+        + "\n" + materials(sources)
+    )
+    result = model_request(SYSTEM_PROMPT, prompt, 4000)
+    title, content = result.get("title"), result.get("content")
+    if not isinstance(title, str) or not isinstance(content, str) or not title.strip() or not content.strip():
+        raise ValueError("模型没有返回完整修订稿")
+    return normalized(title), content.strip()
+
+
 def review_article(title, content, sources):
     issues = []
     approved = {source.candidate.url: normalized(source.text) for source in sources}
     body = normalized(content)
-    if len(title) < 4 or len(title) > 180:
+    if len(title) < 4 or len(title) > 160:
         issues.append("标题长度异常")
     if len(re.sub(r"https?://\S+|\s+", "", content)) < 700:
         issues.append("深度正文不足")
@@ -390,7 +408,10 @@ def review_article(title, content, sources):
     except (ValueError, OSError, RuntimeError):
         return issues + ["内容审核不可用，必须人工复核"]
     if review.get("passed") is not True or review.get("issues") != []:
-        issues.append("模型内容审核未通过")
+        findings = review.get("issues")
+        details = [normalized(item)[:240] for item in findings[:6]
+                   if isinstance(item, str) and item.strip()] if isinstance(findings, list) else []
+        issues.extend(details or ["模型内容审核未通过"])
     for key, label in (("claims", "观点"), ("details", "细节")):
         supported = set()
         unsupported = False
