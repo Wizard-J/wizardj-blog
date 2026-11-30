@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-persona="wizard">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>访问记录 · 站长后台</title>
@@ -7,32 +7,35 @@
 </head>
 <body>
 <header class="app-header"><a class="toolbar-button" href="/assistant/admin/">返回站长后台</a></header>
-<main>
-  <h1>访问记录</h1>
-  <form method="get" aria-label="访问记录筛选">
-    <label>时段<select name="days">{periods}</select></label>
-    <label>来源<select name="source">{sources}</select></label>
-    <label>页面类型<select name="type">{types}</select></label>
-    <button type="submit">应用筛选</button>
-  </form>
-  <p class="metric"><strong>{total}</strong> 次页面浏览 <span>涉及 <b>{pages}</b> 个页面</span></p>
-  <p class="note">按北京时间统计公开页面的打开次数，刷新会再次计入。仅统计浏览器成功上报的访问。</p>
-  {empty}
-  <section class="trend"><h2>{granularity}浏览趋势</h2>{trend}</section>
-  <div class="breakdowns">
+<main class="admin-content">
+  <div class="heading">
+    <h1>访问记录</h1>
+    <form method="get" aria-label="访问记录筛选">
+      <label>时段<select name="days">{periods}</select></label>
+      <label>来源<select name="source">{sources}</select></label>
+      <label>页面类型<select name="type">{types}</select></label>
+      <button class="new-chat" type="submit">应用筛选</button>
+    </form>
+  </div>
+  <section class="overview" aria-label="浏览概况">
+    <dl><div><dt>页面浏览次数</dt><dd><strong>{total}</strong></dd></div>
+      <div><dt>访问过的页面</dt><dd><strong>{pages}</strong></dd></div></dl>
+    <section class="trend"><h2>{granularity}浏览趋势</h2>{trend}</section>
+  </section>
+  <section class="recent">
+    <div class="section-heading"><h2>最近访问</h2><span>最多 50 条 · 北京时间</span></div>
+    {empty}
+    <table aria-label="最近访问记录">
+      <thead><tr><th scope="col">时间</th><th scope="col">页面</th><th scope="col">来源</th><th scope="col">设备 · 系统 · 浏览器</th><th scope="col">脱敏 IP</th><th scope="col">大致地区</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+  </section>
+  <div class="distributions">
     <section><h2>访问来源</h2><ul>{by_source}</ul></section>
     <section><h2>页面类型</h2><ul>{by_type}</ul></section>
     <section><h2>设备分布</h2><ul>{by_device}</ul></section>
   </div>
-  <h2>热门页面</h2>
-  <ol>{popular}</ol>
-  <h2>最近访问</h2>
-  <p class="note">设备按浏览器标识推断，地区按网络出口估算。<a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>
-  <div class="recent-scroll" tabindex="0" role="region" aria-label="最近访问明细，可横向滚动">
-  <table><caption>所选时段内最近 50 次</caption>
-    <thead><tr><th scope="col">时间</th><th scope="col">页面</th><th scope="col">来源</th><th scope="col">设备 · 系统 · 浏览器</th><th scope="col">脱敏 IP</th><th scope="col">大致地区</th></tr></thead>
-    <tbody>{rows}</tbody>
-  </table>
-  </div>
+  <section class="popular"><h2>热门页面</h2><ol>{popular}</ol></section>
+  <footer>浏览器每次成功上报计一次，刷新也会计入。设备按浏览器标识推断，地区按网络出口估算。<a href="https://db-ip.com/">IP Geolocation by DB-IP</a></footer>
 </main>
 </body></html>

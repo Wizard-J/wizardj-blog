@@ -52,7 +52,9 @@ def breakdown(labels, counts, total):
 def trend_html(buckets, since, step, last):
     points = [(datetime.fromtimestamp(ts, BEIJING).strftime("%H:00" if step == 3600 else "%m-%d"),
                buckets.get((ts - since) // step, 0)) for ts in range(since, last + 1, step)]
-    peak = max(1, max(count for _, count in points))
+    peak_label, peak_count = max(points, key=lambda point: point[1])
+    peak = max(1, peak_count)
+    annotation = f'<span class="peak">峰值 {peak_label} · {peak_count} 次</span>' if peak_count else ""
     width = 600 / len(points)
     bars, rows = [], []
     for index, (label, count) in enumerate(points):
@@ -60,7 +62,7 @@ def trend_html(buckets, since, step, last):
         bars.append(f'<rect x="{index * width + width * .12:.2f}" y="{84-height:.2f}" '
                     f'width="{width * .76:.2f}" height="{height:.2f}"><title>{label} · {count} 次</title></rect>')
         rows.append(f'<tr><th scope="row">{label}</th><td>{count}</td></tr>')
-    return (f'<svg viewBox="0 0 600 85" preserveAspectRatio="none" aria-hidden="true">{"".join(bars)}</svg>'
+    return (f'{annotation}<svg viewBox="0 0 600 85" preserveAspectRatio="none" aria-hidden="true">{"".join(bars)}</svg>'
             f'<div class="axis"><span>{points[0][0]}</span><span>{points[-1][0]}</span></div>'
             '<details><summary>查看趋势明细</summary><table><thead><tr><th>时段</th><th>浏览次数</th></tr>'
             f'</thead><tbody>{"".join(rows)}</tbody></table></details>')
@@ -151,9 +153,9 @@ class Visits:
         for path, title, stamp, origin, device, system, browser, prefix, region in recent:
             clock = datetime.fromtimestamp(stamp, BEIJING).strftime("%m-%d %H:%M:%S")
             client = " · ".join([device, system, browser]) if device else "未采集"
-            rows.append(f"<tr><td>{clock}</td><td>{link(path, title)}</td><td>{SOURCES[origin]}</td>"
-                        f"<td>{escape(client)}</td><td>{escape(prefix or '未采集')}</td>"
-                        f"<td>{escape(region or '未采集')}</td></tr>")
+            rows.append(f"<tr><td>{clock}</td><td>{link(path, title)}</td><td data-label='来源'>{SOURCES[origin]}</td>"
+                        f"<td data-label='设备'>{escape(client)}</td><td data-label='脱敏 IP'>{escape(prefix or '未采集')}</td>"
+                        f"<td data-label='地区'>{escape(region or '未采集')}</td></tr>")
         values = {
             "periods": choice_options(RANGES, days),
             "sources": choice_options({"": "全部来源", **SOURCES}, source),
