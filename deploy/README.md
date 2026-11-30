@@ -24,3 +24,9 @@
 优选状态采集器优先读取 `/var/lib/home-weixin-status/cf-run-result.json` 的 v1 结果，校验本轮启动时间和字段，只接受来源计数、总数、延迟和发布布尔值。现有优选任务仍可使用日志，缺失、过期或格式错误的结果文件会回退到本轮日志。
 
 外部生产者可从 `assistant/ops/cf_status.py` 调用 `write_result(started, summary)`。传入与 systemd `ExecMainStartTimestamp` 一致的 Unix 秒。字段定义见该模块和测试。公开订阅通过 HTTPS 字节校验后方可将 `published` 设为 true。生产者无需把订阅地址、节点 IP 或原始日志写入结果文件。发布端尚未接入此函数时，继续使用日志兼容路径。现有线上优选任务的接入补丁及安装步骤见 [优选任务结构化结果](cf-select/README.md)。
+
+## 访问记录的设备和地区
+
+公开博客由 Caddy 直接接收 HTTPS 请求。仅在 `/blog-visit` 路由覆盖上游头 `X-Wizardj-Peer` 为连接对端地址。若增加 CDN，先核对可信代理边界。设备分类仅使用请求的 User-Agent。SQLite 保存设备类别、系统、浏览器、IPv4 /24 或 IPv6 /48 网段和国家／省级地区；旧记录保留空值。
+
+线上使用系统 Python 的 `python3-maxminddb` 包读取本地 [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite)。将校验过的解压版安装到 `/usr/local/share/GeoIP/dbip-city-lite.mmdb`，或设置 `WIZARDJ_VISITS_GEO_DB`。更换数据文件后重启助手以加载新版。未安装地区库时，设备和网段仍可统计。

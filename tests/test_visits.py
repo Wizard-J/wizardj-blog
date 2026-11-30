@@ -23,7 +23,7 @@ class VisitTests(unittest.TestCase):
         for source in ("internal", "external"):
             self.visits.record({"path": "/", "source": source})
         with sqlite3.connect(self.visits.database) as db:
-            db.execute("INSERT INTO visits VALUES (0, '/', 'Old', 'direct')")
+            db.execute("INSERT INTO visits (ts,path,title,source) VALUES (0, '/', 'Old', 'direct')")
         html = self.visits.dashboard(7)
         self.assertIn("<strong>2</strong>", html)
         self.assertIn('博客 &amp; 文章', html)
@@ -48,7 +48,7 @@ class VisitTests(unittest.TestCase):
         now = datetime(2026, 11, 30, 16, 30, tzinfo=timezone.utc)
         stamp = int(now.timestamp())
         with sqlite3.connect(self.visits.database) as db:
-            db.executemany("INSERT INTO visits VALUES (?,?,?,?)", [
+            db.executemany("INSERT INTO visits (ts,path,title,source) VALUES (?,?,?,?)", [
                 (stamp - 3600, "/archives/story/", "Earlier", "external"),
                 (stamp, "/archives/story/", "Story", "direct"),
                 (stamp, "/tags/", "Topics", "internal"),
@@ -69,3 +69,35 @@ class VisitTests(unittest.TestCase):
         self.assertEqual(page_type("/archives/page/2/"), "list")
         self.assertEqual(page_type("/page/2/"), "list")
         self.assertEqual(page_type("/tags/前沿/"), "tags")
+
+    def test_existing_database_migration_and_minimized_record(self):
+        from unittest.mock import Mock
+        database = self.public.parent / "old.db"
+        with sqlite3.connect(database) as db:
+            db.execute("CREATE TABLE visits(ts INTEGER, path TEXT, title TEXT, source TEXT)")
+            db.execute("INSERT INTO visits VALUES (strftime('%s','now'), '/', 'Old', 'direct')")
+        visits = Visits(database, self.public)
+        visits.region_database = Mock()
+        visits.region_database.get.return_value = {"country": {"names": {"zh-CN": "中国"}},
+                                                  "subdivisions": [{"names": {"zh-CN": "广东"}}]}
+        ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile/abc Safari/604.1"
+        visits.record({"path": "/", "source": "direct", "ip": "1.1.1.1"}, "8.8.8.8", ua)
+        with sqlite3.connect(database) as db:
+            entry = db.execute("SELECT device,os_family,browser,ip_prefix,region FROM visits ORDER BY rowid DESC").fetchone()
+            self.assertEqual(entry, ("手机", "iOS", "Safari", "8.8.8.*", "中国 · 广东"))
+        html = visits.dashboard(1)
+        self.assertIn("未采集", html)
+        self.assertNotIn(ua, html)
+        self.assertNotIn("8.8.8.8", html)
+        self.assertIn("中国 · 广东", html)
+        Visits(database, self.public)
+
+    def test_network_and_device_families(self):
+        from visit_client import client_software, network_info
+        self.assertEqual(network_info("2606:4700:4700::1111", None)[0], "2606:4700:4700::/48")
+        self.assertEqual(network_info("::ffff:8.8.8.8", None)[0], "8.8.8.*")
+        self.assertEqual(network_info("8.8.8.8, 9.9.9.9", None)[0], "无法识别")
+        self.assertEqual(network_info("127.0.0.1", None)[1], "非公网地址")
+        self.assertEqual(client_software("Mozilla (Windows NT) Chrome/130 Edg/130"), ("电脑", "Windows", "Edge"))
+        self.assertEqual(client_software("Mozilla (Linux; Android) Chrome/130 Mobile MicroMessenger/8"),
+                         ("手机", "Android", "微信"))

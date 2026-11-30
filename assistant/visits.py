@@ -7,6 +7,8 @@ import re
 import sqlite3
 from urllib.parse import quote, unquote
 
+from visit_client import client_software, network_info, open_region_database
+
 BEIJING = timezone(timedelta(hours=8))
 SOURCES = {"direct": "直接或未知", "internal": "站内跳转", "external": "外部链接"}
 SECTIONS = {"about", "archives", "tags", "categories", "page", "pages", "posts"}
@@ -66,6 +68,7 @@ def trend_html(buckets, since, step, last):
 
 class Visits:
     def __init__(self, database, public_root):
+        self.region_database = open_region_database()
         self.database = database
         self.public_root = Path(public_root)
         with closing(sqlite3.connect(database)) as db:
@@ -76,7 +79,14 @@ class Visits:
                 CREATE INDEX IF NOT EXISTS visits_time ON visits(ts);
             """)
 
-    def record(self, payload):
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                columns = {row[1] for row in db.execute("PRAGMA table_info(visits)")}
+                for column in ("device", "os_family", "browser", "ip_prefix", "region"):
+                    if column not in columns:
+                        db.execute(f"ALTER TABLE visits ADD COLUMN {column} TEXT")
+
+    def record(self, payload, peer="", user_agent=""):
         raw, source = payload.get("path"), payload.get("source")
         if not isinstance(raw, str) or len(raw) > 2048 or not isinstance(source, str) or source not in SOURCES:
             raise ValueError
@@ -95,10 +105,14 @@ class Visits:
             head = html.read(4096)
         title = re.search(r"<title>(.*?)</title>", head, re.S | re.I)
         label = unescape(title.group(1)).strip().rsplit(" · ", 1)[0] if title else path
+        device, system, browser = client_software(user_agent)
+        prefix, region = network_info(peer, self.region_database)
         now = datetime.now(BEIJING)
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("DELETE FROM visits WHERE ts < ?", (start_of_range(now, 30),))
-            db.execute("INSERT INTO visits VALUES (?,?,?,?)", (int(now.timestamp()), path, label[:256], source))
+            db.execute("""INSERT INTO visits (ts,path,title,source,device,os_family,browser,ip_prefix,region)
+                          VALUES (?,?,?,?,?,?,?,?,?)""",
+                       (int(now.timestamp()), path, label[:256], source, device, system, browser, prefix, region))
 
     def dashboard(self, days, source="", kind=""):
         now = datetime.now(BEIJING)
@@ -120,11 +134,13 @@ class Visits:
                                       params).fetchone()
             by_source = dict(db.execute(f"SELECT source,count(*) FROM visits WHERE {where} GROUP BY source", params))
             by_type = dict(db.execute(f"SELECT page_type(path),count(*) FROM visits WHERE {where} GROUP BY 1", params))
+            by_device = dict(db.execute(f"""SELECT COALESCE(device,'未采集'), COUNT(*) FROM visits
+                                           WHERE {where} GROUP BY 1""", params))
             buckets = dict(db.execute(f"SELECT (ts-?)/?,count(*) FROM visits WHERE {where} GROUP BY 1",
                                       [since, step, *params]))
             popular = db.execute(f"""SELECT path,title,COUNT(*) AS views,MAX(rowid) FROM visits
                                     WHERE {where} GROUP BY path ORDER BY views DESC,path LIMIT 10""", params).fetchall()
-            recent = db.execute(f"""SELECT path,title,ts,source FROM visits WHERE {where}
+            recent = db.execute(f"""SELECT path,title,ts,source,device,os_family,browser,ip_prefix,region FROM visits WHERE {where}
                                    ORDER BY ts DESC,rowid DESC LIMIT 50""", params).fetchall()
 
         def link(path, title):
@@ -132,15 +148,19 @@ class Visits:
 
         ranks = "".join(f"<li>{link(path, title)} <b>{count} 次</b></li>" for path, title, count, _ in popular)
         rows = []
-        for path, title, stamp, origin in recent:
+        for path, title, stamp, origin, device, system, browser, prefix, region in recent:
             clock = datetime.fromtimestamp(stamp, BEIJING).strftime("%m-%d %H:%M:%S")
-            rows.append(f"<tr><td>{clock}</td><td>{link(path, title)}</td><td>{SOURCES[origin]}</td></tr>")
+            client = " · ".join([device, system, browser]) if device else "未采集"
+            rows.append(f"<tr><td>{clock}</td><td>{link(path, title)}</td><td>{SOURCES[origin]}</td>"
+                        f"<td>{escape(client)}</td><td>{escape(prefix or '未采集')}</td>"
+                        f"<td>{escape(region or '未采集')}</td></tr>")
         values = {
             "periods": choice_options(RANGES, days),
             "sources": choice_options({"": "全部来源", **SOURCES}, source),
             "types": choice_options({"": "全部页面", **PAGE_TYPES}, kind),
             "total": str(total), "pages": str(pages),
             "by_source": breakdown(SOURCES, by_source, total),
+            "by_device": breakdown({key: escape(key) for key in by_device}, by_device, total),
             "by_type": breakdown(PAGE_TYPES, by_type, total),
             "granularity": "分时" if days == 1 else "逐日",
             "trend": trend_html(buckets, since, step, int(now.timestamp())),

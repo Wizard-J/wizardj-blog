@@ -4,6 +4,7 @@
         handle @report {
             rewrite * /blog-visit
             reverse_proxy 127.0.0.1:18766 {
+                header_up X-Wizardj-Peer {http.request.remote.host}
                 header_up -Cookie
                 header_up -Authorization
                 header_up X-Wizardj-Internal {$WIZARDJ_INTERNAL_TOKEN}

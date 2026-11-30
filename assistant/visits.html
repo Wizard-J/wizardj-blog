@@ -22,13 +22,17 @@
   <div class="breakdowns">
     <section><h2>访问来源</h2><ul>{by_source}</ul></section>
     <section><h2>页面类型</h2><ul>{by_type}</ul></section>
+    <section><h2>设备分布</h2><ul>{by_device}</ul></section>
   </div>
   <h2>热门页面</h2>
   <ol>{popular}</ol>
   <h2>最近访问</h2>
+  <p class="note">设备按浏览器标识推断，地区按网络出口估算。<a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>
+  <div class="recent-scroll" tabindex="0" role="region" aria-label="最近访问明细，可横向滚动">
   <table><caption>所选时段内最近 50 次</caption>
-    <thead><tr><th scope="col">时间</th><th scope="col">页面</th><th scope="col">来源</th></tr></thead>
+    <thead><tr><th scope="col">时间</th><th scope="col">页面</th><th scope="col">来源</th><th scope="col">设备 · 系统 · 浏览器</th><th scope="col">脱敏 IP</th><th scope="col">大致地区</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
+  </div>
 </main>
 </body></html>

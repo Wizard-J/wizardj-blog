@@ -396,7 +396,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == "/blog-visit":
             try:
-                self.server.visits.record(self.read_json(4096))
+                self.server.visits.record(self.read_json(4096), self.headers.get("X-Wizardj-Peer", ""),
+                                          self.headers.get("User-Agent", ""))
             except (ValueError, RecursionError, OSError):
                 self.send_error(400)
                 return
