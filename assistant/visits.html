@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>访问记录 · 站长后台</title>
+  <link rel="stylesheet" href="/assistant/chat.css"><link rel="stylesheet" href="/assistant/visits.css">
+</head>
+<body>
+<header class="app-header"><a class="toolbar-button" href="/assistant/admin/">返回站长后台</a></header>
+<main>
+  <h1>访问记录</h1>
+  <nav aria-label="统计时段">{filters}</nav>
+  <p class="metric"><strong>{total}</strong> 次页面浏览</p>
+  <p class="note">按北京时间统计公开页面的打开次数，刷新会再次计入。仅统计浏览器成功上报的访问。</p>
+  {empty}
+  <h2>热门页面</h2>
+  <ol>{popular}</ol>
+  <h2>最近访问</h2>
+  <table><caption>所选时段内最近 50 次</caption>
+    <thead><tr><th scope="col">时间</th><th scope="col">页面</th><th scope="col">来源</th></tr></thead>
+    <tbody>{rows}</tbody>
+  </table>
+</main>
+</body></html>

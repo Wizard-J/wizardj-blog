@@ -1,4 +1,16 @@
 {$BLOG_DOMAIN} {
+	handle /blog-visit {
+        @report method POST
+        handle @report {
+            rewrite * /blog-visit
+            reverse_proxy 127.0.0.1:18766 {
+                header_up -Cookie
+                header_up -Authorization
+                header_up X-Wizardj-Internal {$WIZARDJ_INTERNAL_TOKEN}
+            }
+        }
+        respond 405
+    }
 	@assistant path /assistant /assistant/*
 	handle @assistant {
 		route {

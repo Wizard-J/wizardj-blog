@@ -21,6 +21,7 @@ from login import ENTRY_PATHS, SESSION_TTL, Login, return_target, session_cookie
 from memory import Memory
 from model_client import ModelError, request, response_settings, stream
 from practice import Practice
+from visits import Visits, RANGES
 from publisher import PublishError, Publisher, preview_draft
 from remote_publish import RemotePublishError, RemotePublisher
 from state import State, now
@@ -48,6 +49,7 @@ STATE_DB = Path(os.environ.get("WIZARDJ_STATE_DB", Path.home() / ".config/wizard
 IN_FLIGHT = BoundedSemaphore(1)
 MAX_CONTEXT = 32_000
 PAGES = {
+    "/assistant/visits.css": ("visits.css", "text/css; charset=utf-8"),
     "/assistant/": ("chat.html", "text/html; charset=utf-8"),
     "/assistant/admin/": ("chat.html", "text/html; charset=utf-8"),
     "/assistant/practice.js": ("practice.js", "text/javascript; charset=utf-8"),
@@ -257,6 +259,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(308)
             self.send_header("Location", return_target(self.path))
             self.end_headers()
+        elif path == "/assistant/visits/":
+            interval = parse_qs(url.query).get("days", ["1"])[0]
+            days = next((n for n in RANGES if str(n) == interval), 1)
+            self.send_bytes(200, "text/html; charset=utf-8", self.server.visits.dashboard(days).encode())
         elif path in PAGES:
             filename, content_type = PAGES[path]
             self.send_bytes(200, content_type, (ROOT / filename).read_bytes())
@@ -385,6 +391,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get_content_type() != "application/json":
             self.send_error(415)
+            return
+        if url.path == "/blog-visit":
+            try:
+                self.server.visits.record(self.read_json(4096))
+            except (ValueError, RecursionError, OSError):
+                self.send_error(400)
+                return
+            self.send_headers(204, "text/plain")
             return
         if not self.select_persona(url.query):
             return
@@ -792,6 +806,7 @@ def configure(server, state_path=STATE_DB):
         "english": persona_state(state_path.with_name("english.sqlite3"), None, ENGLISH_PROMPT),
         "wizard": persona_state(state_path.with_name("wizard.sqlite3"), private_root / "wizard-drafts", WIZARD_PROMPT),
     }
+    server.visits = Visits(state_path.with_name("visits.sqlite3"), os.getenv("WIZARDJ_PUBLIC_ROOT", "/srv/wizardj.cn/current"))
     server.practice = Practice(server.personas["english"].state)
     catalog_path = Path(os.getenv("WIZARDJ_ARTICLE_DIR", private_root / "published-articles"))
     server.catalog = Catalog(catalog_path)
