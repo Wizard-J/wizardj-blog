@@ -28,7 +28,9 @@ const personaButton = document.querySelector("#persona-button");
 const personaOptions = document.querySelector("#persona-options");
 const personaSwitcher = personaButton.parentElement;
 const isAdmin = location.pathname === "/assistant/admin/";
-const persona = isAdmin || new URL(location.href).searchParams.get("persona") === "wizard" ? "wizard" : "munger";
+const requestedPersona = new URL(location.href).searchParams.get("persona");
+const persona = isAdmin ? "wizard" : ["wizard", "english"].includes(requestedPersona) ? requestedPersona : "munger";
+const isEnglish = persona === "english";
 const isWizard = persona === "wizard";
 document.querySelectorAll("dialog:not(#assistant-panel)").forEach(dialog => {
   let outside = false;
@@ -46,7 +48,6 @@ document.querySelectorAll("dialog:not(#assistant-panel)").forEach(dialog => {
     outside = false;
   });
 });
-if (!isWizard) setupVoiceCall();
 
 function setupVoiceCall() {
   const entry = document.querySelector("#voice-button");
@@ -60,6 +61,30 @@ function setupVoiceCall() {
   let call = null;
   let pending = null;
   let saving = false;
+  let pendingCall = null;
+  const captions = isEnglish ? setupPracticeCaptions() : null;
+
+  function persistPair(current, record) {
+    if (record.write || record.saved || !record.user || !record.reply) return record.write;
+    record.key ||= crypto.randomUUID();
+    captions.status.textContent = "正在保存本轮…";
+    record.write = requestJson("practice/turn", {session_id: current.practiceId, key: record.key,
+      user: record.user, reply: record.reply}).then(() => {
+      record.saved = true;
+      if (current === call || current === pendingCall) captions.status.textContent = "本轮已保存";
+      if (activeSession === current.sessionId || activeSession === current.practiceId) {
+        rememberSession(current.practiceId);
+        welcome.hidden = true;
+        addMessage("user", record.user);
+        addMessage("assistant", record.reply);
+        followLatest();
+      }
+      refreshPracticeDay();
+    }).catch(() => {
+      captions.status.textContent = "本轮暂未保存，挂断时会重试。";
+    }).finally(() => { record.write = null; });
+    return record.write;
+  }
   entry.hidden = false;
   entry.addEventListener("click", () => {
     dialog.showModal();
@@ -73,6 +98,15 @@ function setupVoiceCall() {
     show("idle", "正在整理通话纪要…");
     if (!dialog.open) status.textContent = "正在整理通话纪要…";
     try {
+      if (pendingCall) {
+        for (const record of pendingCall.records.values()) {
+          await record.write;
+          if (record.user && record.reply && !record.saved) {
+            await persistPair(pendingCall, record);
+            if (!record.saved) throw new Error("练习文字保存失败");
+          }
+        }
+      }
       const response = await fetch(apiUrl("voice-transcript"), {
         method: "POST",
         headers: {"Content-Type": "application/json"},
@@ -82,6 +116,8 @@ function setupVoiceCall() {
       const data = await response.json();
       const sameSession = activeSession === pending.session_id;
       pending = null;
+      pendingCall = null;
+      if (isEnglish) refreshPracticeDay();
       if (sameSession) {
         rememberSession(data.session_id);
         await openSession(data.session_id).catch(() => {});
@@ -108,7 +144,7 @@ function setupVoiceCall() {
     if (current.peer?.connectionState !== "connected") return;
     if (current.hearing && !current.muted) show("hearing", "正在听你说");
     else if (current.searching) show("connected", "正在查证网页…");
-    else if (current.speaking) show("speaking", "老芒格正在说");
+    else if (current.speaking) show("speaking", profile.name + "正在说");
     else if (current.muted) show("connected", "麦克风已静音");
     else show("connected", "通话中，可以直接说话");
   }
@@ -146,7 +182,8 @@ function setupVoiceCall() {
       while (turns.length && new TextEncoder().encode(JSON.stringify(turns)).length > 120000) turns.pop();
       const sources = [...current.sources.values()];
       if (turns.length || sources.length) {
-        pending = {session_id: current.sessionId, turns, sources, call_id: current.id};
+        pendingCall = isEnglish ? current : null;
+        pending = {session_id: isEnglish ? current.practiceId : current.sessionId, turns, sources, call_id: current.id};
         saveTranscript();
       }
     }
@@ -202,6 +239,10 @@ function setupVoiceCall() {
     }
     const current = {abort: new AbortController(), sessionId: activeSession, id: crypto.randomUUID(),
       records: new Map(), responses: new Map(), sources: new Map(), searching: 0, speechEpoch: 0};
+    if (isEnglish) {
+      current.practiceId = current.sessionId || current.id;
+      captions.reset();
+    }
     call = current;
     control.textContent = "挂断";
     control.dataset.active = "true";
@@ -213,7 +254,7 @@ function setupVoiceCall() {
         current.mic.getTracks().forEach(track => track.stop());
         return;
       }
-      show("connecting", "正在连接老芒格…");
+      show("connecting", "正在连接" + profile.name + "…");
       const peer = current.peer = new RTCPeerConnection();
       timeout = setTimeout(() => {
         if (call === current) stop("连接超时，请重试。");
@@ -255,12 +296,36 @@ function setupVoiceCall() {
         let data;
         try { data = JSON.parse(event.data); } catch { return; }
         const {type} = data;
-        if (type === "input_audio_buffer.committed") {
+        if (isEnglish && type === "conversation.item.input_audio_transcription.delta") {
+          const record = current.records.get(data.item_id) || {};
+          current.records.set(data.item_id, record);
+          if (!record.user) {
+            captions.status.textContent = "正在转写…";
+            record.userDraft = (record.userDraft || "") + (data.delta || "");
+            captions.show(data.item_id, "user", record.userDraft);
+          }
+        } else if (isEnglish && type === "response.output_audio_transcript.delta") {
+          const turnId = current.responses.get(data.response_id);
+          const record = current.records.get(turnId);
+          if (record && !record.reply) {
+            record.replyDraft = (record.replyDraft || "") + (data.delta || "");
+            captions.show(turnId, "reply", record.replyDraft);
+          }
+        } else if (type === "input_audio_buffer.committed") {
           current.latest = data.item_id;
           if (!current.records.has(data.item_id)) current.records.set(data.item_id, {});
         } else if (type === "conversation.item.input_audio_transcription.completed") {
-          const record = current.records.get(data.item_id);
-          if (record) record.user = data.transcript?.trim();
+          const record = current.records.get(data.item_id) || (isEnglish ? {} : null);
+          if (record) {
+            if (isEnglish) current.records.set(data.item_id, record);
+            record.user = data.transcript?.trim();
+            if (isEnglish) {
+              captions.show(data.item_id, "user", record.user);
+              persistPair(current, record);
+            }
+          }
+        } else if (isEnglish && type === "conversation.item.input_audio_transcription.failed") {
+          captions.status.textContent = "这句话未能转写，可以再说一遍。";
         } else if (type === "response.created" && current.latest) {
           current.responses.set(data.response.id, data.response.metadata?.voice_turn || current.latest);
         } else if (type === "response.done" && data.response.status === "completed") {
@@ -272,7 +337,16 @@ function setupVoiceCall() {
           if (calls.length) void answerToolCalls(current, events, calls, turnId);
           const reply = (data.response.output || []).flatMap(item => item.content || [])
             .map(part => part.transcript || part.text || "").join("").trim();
-          if (record && reply && !calls.length) record.reply = reply;
+          if (record && reply && !calls.length) {
+            record.reply = reply;
+            if (isEnglish) {
+              captions.show(turnId, "reply", reply);
+              persistPair(current, record);
+            }
+          }
+        } else if (isEnglish && type === "response.done") {
+          current.responses.delete(data.response.id);
+          captions.status.textContent = "本轮回复中断。";
         }
         if (type === "input_audio_buffer.speech_started") {
           current.speechEpoch++;
@@ -312,6 +386,13 @@ const profile = isWizard ? {
   intro: "你可以让我联网搜索、查找站内文章，或把当前对话整理成草稿。",
   placeholder: "想联网查什么，或想写什么草稿？",
   thinking: ["翻动古籍…", "查阅卷轴…", "推演星象…", "整理笔记…"],
+} : isEnglish ? {
+  name: "Nora",
+  title: "Nora · 英语陪练",
+  avatar: "/assistant/english.png",
+  intro: "How was your day? 说说今天的一件小事，我们一起把它讲顺。",
+  placeholder: "用英语说一句，或告诉我想练什么…",
+  thinking: ["正在准备回复…"],
 } : {
   name: "老芒格",
   title: "芒格视角",
@@ -320,6 +401,18 @@ const profile = isWizard ? {
   placeholder: "说说你想分析的问题…",
   thinking: ["摘下眼镜…", "擦拭镜片…", "翻看笔记…", "沉思片刻…", "整理思路…"],
 };
+const refreshPracticeDay = isEnglish ? setupPracticeDay() : null;
+if (!isWizard) {
+  document.querySelector("#voice-title").textContent = "与" + profile.name + "通话";
+  document.querySelector(".voice-orb img").src = profile.avatar;
+  if (isEnglish) {
+    document.querySelector(".voice-badge").textContent = "SHIMMER · AI 语音";
+    document.querySelector(".voice-privacy").textContent = "完整问答逐轮保存到练习记录；挂断后生成笔记。音频不保存。";
+    document.querySelector('label[for="question"]').textContent = "今天想练什么？";
+    document.querySelectorAll("[data-blog-tools]").forEach(group => { group.hidden = true; });
+  }
+  setupVoiceCall();
+}
 const thinkingPhrases = profile.thinking;
 let activeSession = null;
 let contextSource = "";
@@ -1029,6 +1122,7 @@ form.addEventListener("submit", async (event) => {
     }
     if (!done) throw new Error("对话响应中断。");
     renderMarkdown(answer.text, answerText);
+    if (isEnglish) refreshPracticeDay();
     const nextInput = question.value;
     if (receivedSession && activeSession !== receivedSession) {
       question.value = "";
@@ -1709,6 +1803,6 @@ if (!isAdmin && ["tools", "history", "draft"].includes(entryPanel)) {
   entryUrl.searchParams.delete("panel");
   history.replaceState(null, "", entryUrl);
   if (entryPanel === "history") historyButton.click();
-  else if (entryPanel === "draft") sessionReady.then(() => draftButton.click());
+  else if (entryPanel === "draft" && !isEnglish) sessionReady.then(() => draftButton.click());
   else showPanel(toolsDialog, toolsButton);
 }

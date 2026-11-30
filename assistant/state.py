@@ -103,12 +103,19 @@ class State:
             ))
         return {**dict(row), "messages": messages}
 
-    def save_turn(self, session_id, user, assistant, searches=()):
+    def save_turn(self, session_id, user, assistant, searches=(), *, practice_key=None):
         if not all(isinstance(value, str) and value.strip() for value in (session_id, user, assistant)):
             raise ValueError("A complete chat turn is required")
         title = " ".join(user.split())[:72]
         with closing(self.connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
+            if practice_key:
+                saved = connection.execute("""SELECT t.* FROM practice_voice v JOIN turns t ON t.id=v.turn_id
+                                           WHERE v.entry_key=?""", (practice_key,)).fetchone()
+                if saved:
+                    if (saved["session_id"], saved["user_text"], saved["assistant_text"]) != (session_id, user, assistant):
+                        raise ValueError("练习记录不一致")
+                    return saved["id"]
             timestamp = now()
             connection.execute(
                 """INSERT INTO sessions (id, title, updated_at) VALUES (?, ?, ?)
@@ -119,6 +126,8 @@ class State:
                 "INSERT INTO turns (session_id, user_text, assistant_text, created_at) VALUES (?, ?, ?, ?)",
                 (session_id, user, assistant, timestamp),
             )
+            if practice_key:
+                connection.execute("INSERT INTO practice_voice VALUES (?,?)", (practice_key, turn.lastrowid))
             if searches:
                 connection.execute("INSERT INTO turn_searches VALUES (?, ?)",
                                    (turn.lastrowid, json.dumps(searches, ensure_ascii=False)))

@@ -30,7 +30,7 @@ def return_target(value):
         return "/assistant/"
     path = url.path.rstrip("/") + "/"
     personas = parse_qs(url.query).get("persona", [])
-    if path == "/assistant/" and len(personas) == 1 and personas[0] in {"munger", "wizard"}:
+    if path == "/assistant/" and len(personas) == 1 and personas[0] in {"munger", "wizard", "english"}:
         return f"{path}?persona={personas[0]}"
     return path
 

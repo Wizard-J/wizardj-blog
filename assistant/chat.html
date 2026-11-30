@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>芒格视角</title>
   <link rel="stylesheet" href="/assistant/chat.css">
+  <script src="/assistant/practice.js" defer></script>
   <script src="/assistant/chat.js" defer></script>
 </head>
 <body>
@@ -23,6 +24,10 @@
         <a class="session-button role-option" data-persona-option="wizard" href="/assistant/?persona=wizard">
           <img src="/assistant/wizard.png" alt="" width="36" height="36">
           <span><strong>老巫师</strong><small>搜索、写作和博客运维</small></span>
+        </a>
+        <a class="session-button role-option" data-persona-option="english" href="/assistant/?persona=english">
+          <img src="/assistant/english.png" alt="" width="36" height="36">
+          <span><strong>Nora 诺拉</strong><small>英语口语陪练</small></span>
         </a>
       </nav>
     </div>
@@ -53,6 +58,7 @@
         <section aria-labelledby="admin-ai-title">
           <h2 id="admin-ai-title">AI 助手</h2>
           <a href="/assistant/?persona=wizard">和老巫师聊聊</a>
+          <a href="/assistant/?persona=english">和 Nora 练英语</a>
           <a href="/assistant/?persona=wizard&amp;panel=history">历史对话</a>
           <button type="button" data-admin-tool="context-button">上下文</button>
           <button type="button" data-admin-tool="memory-button">记忆</button>
@@ -62,6 +68,19 @@
   </main>
   <main class="scroll-area" id="scroll-area" tabindex="-1">
     <div class="column">
+      <details id="practice-day" class="practice-day" hidden>
+        <summary>练习复盘</summary>
+        <div class="practice-body">
+          <label class="practice-date">练习日期（北京时间） <input type="date" id="practice-date"></label>
+          <details id="practice-log"><summary>当日对话流水</summary><ol id="practice-entries"></ol></details>
+          <section aria-labelledby="practice-review-title">
+            <h2 id="practice-review-title">今日知识点</h2>
+            <div id="practice-note" class="message-content"></div>
+            <button class="toolbar-button" id="practice-generate" type="button">整理知识点</button>
+          </section>
+          <p id="practice-status" role="status"></p>
+        </div>
+      </details>
       <section id="welcome" class="welcome">
         <img src="/assistant/munger.jpeg" alt="" width="44" height="44">
         <div>
@@ -96,7 +115,7 @@
         <button class="toolbar-button panel-close" type="button">关闭</button>
       </header>
       <div class="panel-body">
-        <section class="tool-group" aria-labelledby="article-tools-title">
+        <section class="tool-group" data-blog-tools aria-labelledby="article-tools-title">
           <h3 id="article-tools-title">文章</h3>
           <button class="toolbar-button" id="draft-button" type="button">Hugo 草稿</button>
           <button class="toolbar-button" id="articles-button" type="button" data-wizard-only hidden>站内文章</button>
@@ -109,11 +128,11 @@
           <button class="toolbar-button" id="context-button" type="button">上下文</button>
           <button class="toolbar-button" id="memory-button" type="button">记忆</button>
         </section>
-        <section class="tool-group" aria-labelledby="bot-tools-title">
+        <section class="tool-group" data-blog-tools aria-labelledby="bot-tools-title">
           <h3 id="bot-tools-title">机器人</h3>
           <a class="toolbar-button" href="/assistant/weixin/" data-ops-link>微信机器人</a>
         </section>
-        <section class="tool-group" aria-labelledby="network-tools-title">
+        <section class="tool-group" data-blog-tools aria-labelledby="network-tools-title">
           <h3 id="network-tools-title">网络</h3>
           <a class="toolbar-button" href="/assistant/cf-select/" data-ops-link>优选节点</a>
         </section>
@@ -316,6 +335,11 @@
       <span class="voice-badge">ASH · AI 语音</span>
       <div class="voice-orb"><img src="/assistant/munger.jpeg" alt="" width="104" height="104"></div>
       <p class="voice-state" id="voice-status" role="status">准备通话</p>
+      <section id="voice-captions" class="voice-captions" aria-label="通话字幕" hidden>
+        <h3>实时字幕</h3>
+        <div id="caption-lines" tabindex="0" aria-label="本次通话字幕，可向上滚动"></div>
+        <p id="caption-status" role="status"></p>
+      </section>
       <p class="voice-clock" id="voice-clock" hidden>00:00</p>
       <audio id="voice-audio" autoplay></audio>
       <div class="voice-actions">

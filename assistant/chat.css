@@ -218,3 +218,21 @@ textarea::placeholder { color: var(--muted); }
 .admin-grid a, .admin-grid button { display: block; width: 100%; padding: 13px 18px; border: 0; border-top: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; text-align: left; text-decoration: none; }
 .admin-grid a:hover, .admin-grid button:hover { color: var(--accent); }
 .admin-grid a:focus-visible, .admin-grid button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+.practice-day { margin: 1rem 0; border-block: 1px solid var(--border); color: var(--text); }
+.practice-day summary { cursor: pointer; padding: .8rem .25rem; font-weight: 650; }
+.practice-body { display: grid; gap: .75rem; padding: .25rem .25rem 1rem; }
+.practice-date { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; font-size: .9rem; }
+.practice-date input { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .4rem; padding: .25rem; }
+.practice-body h2 { font-size: 1rem; margin: .4rem 0; }
+.practice-body ol { list-style: none; padding: 0; margin: 0; max-height: 45vh; overflow: auto; }
+.practice-body li { border-top: 1px solid var(--border); padding: .7rem 0; }
+.practice-body li small, #practice-status { color: var(--muted); }
+.practice-body li p, #caption-lines p { margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#practice-status:empty, #caption-status:empty { display: none; }
+.voice-captions { margin: .75rem auto; padding: .75rem; text-align: left; color: #f5f8fb; background: #14293b; border-radius: .75rem; }
+.voice-captions h3 { margin: 0 0 .45rem; font-size: .9rem; }
+#caption-lines { overflow: auto; max-height: min(26vh, 12rem); }
+#caption-lines small, #caption-status { color: #b9d4e4; font-size: .8rem; }
+#caption-lines article + article { margin-top: .75rem; }
+#caption-status { margin: .4rem 0 0; }
