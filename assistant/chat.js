@@ -107,6 +107,7 @@ function setupVoiceCall() {
   function showActivity(current) {
     if (current.peer?.connectionState !== "connected") return;
     if (current.hearing && !current.muted) show("hearing", "正在听你说");
+    else if (current.searching) show("connected", "正在查证网页…");
     else if (current.speaking) show("speaking", "老芒格正在说");
     else if (current.muted) show("connected", "麦克风已静音");
     else show("connected", "通话中，可以直接说话");
@@ -143,10 +144,48 @@ function setupVoiceCall() {
         record.user && record.reply ? [[record.user.slice(0, 4000), record.reply.slice(0, 4000)]] : []
       ).slice(0, 60);
       while (turns.length && new TextEncoder().encode(JSON.stringify(turns)).length > 120000) turns.pop();
-      if (turns.length) {
-        pending = {session_id: current.sessionId, turns, call_id: current.id};
+      const sources = [...current.sources.values()];
+      if (turns.length || sources.length) {
+        pending = {session_id: current.sessionId, turns, sources, call_id: current.id};
         saveTranscript();
       }
+    }
+  }
+
+  async function answerToolCalls(current, events, calls, turnId) {
+    current.searching++;
+    showActivity(current);
+    const speechEpoch = current.speechEpoch;
+    try {
+      for (const item of calls) {
+        let output;
+        try {
+          if (item.name !== "search_public_web") throw new Error();
+          const response = await fetch(apiUrl("voice-search"), {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(JSON.parse(item.arguments)), signal: current.abort.signal,
+          });
+          if (!response.ok) throw new Error();
+          output = await response.json();
+          for (const source of output.sources) {
+            if (current.sources.size < 24) current.sources.set(source.url, source);
+          }
+        } catch {
+          output = {error: "本次网页检索未完成，无法核实。"};
+        }
+        if (call !== current || events.readyState !== "open") return;
+        events.send(JSON.stringify({type: "conversation.item.create", item: {
+          type: "function_call_output", call_id: item.call_id, output: JSON.stringify(output),
+        }}));
+      }
+      if (current.latest === turnId && current.speechEpoch === speechEpoch && !current.hearing) {
+        events.send(JSON.stringify({type: "response.create", response: {
+          tool_choice: "none", metadata: {voice_turn: turnId},
+        }}));
+      }
+    } finally {
+      current.searching--;
+      if (call === current) showActivity(current);
     }
   }
 
@@ -162,7 +201,7 @@ function setupVoiceCall() {
       return;
     }
     const current = {abort: new AbortController(), sessionId: activeSession, id: crypto.randomUUID(),
-      records: new Map(), responses: new Map()};
+      records: new Map(), responses: new Map(), sources: new Map(), searching: 0, speechEpoch: 0};
     call = current;
     control.textContent = "挂断";
     control.dataset.active = "true";
@@ -223,14 +262,22 @@ function setupVoiceCall() {
           const record = current.records.get(data.item_id);
           if (record) record.user = data.transcript?.trim();
         } else if (type === "response.created" && current.latest) {
-          current.responses.set(data.response.id, current.latest);
+          current.responses.set(data.response.id, data.response.metadata?.voice_turn || current.latest);
         } else if (type === "response.done" && data.response.status === "completed") {
-          const record = current.records.get(current.responses.get(data.response.id));
+          const turnId = current.responses.get(data.response.id);
+          if (!turnId) return;
+          current.responses.delete(data.response.id);
+          const record = current.records.get(turnId);
+          const calls = (data.response.output || []).filter(item => item.type === "function_call");
+          if (calls.length) void answerToolCalls(current, events, calls, turnId);
           const reply = (data.response.output || []).flatMap(item => item.content || [])
             .map(part => part.transcript || part.text || "").join("").trim();
-          if (record && reply) record.reply = reply;
+          if (record && reply && !calls.length) record.reply = reply;
         }
-        if (type === "input_audio_buffer.speech_started") current.hearing = true;
+        if (type === "input_audio_buffer.speech_started") {
+          current.speechEpoch++;
+          current.hearing = true;
+        }
         else if (type === "input_audio_buffer.speech_stopped") current.hearing = false;
         else if (type === "output_audio_buffer.started") current.speaking = true;
         else if (type === "output_audio_buffer.stopped" || type === "output_audio_buffer.cleared") current.speaking = false;
@@ -612,12 +659,17 @@ function updateSearch(row, data) {
   }
   const links = (data.results || []).map(item => sourceLink(item.title, item.url)).filter(Boolean);
   if (links.length) {
-    statusLine.textContent = "已搜索到 " + links.length + " 条来源";
+    statusLine.textContent = data.provider === "OpenAI"
+      ? "回答引用了 " + links.length + " 条来源" : "已搜索到 " + links.length + " 条来源";
     const list = details.appendChild(document.createElement("ul"));
     for (const link of links) list.appendChild(document.createElement("li")).append(link);
     return;
   }
   statusLine.textContent = data.ok ? "未找到可用来源" : "搜索未完成：" + (data.error || "请稍后重试");
+  if (data.provider === "OpenAI") {
+    statusLine.textContent = data.ok ? "网页搜索完成，未返回引用链接" : "网页搜索未完成";
+    return;
+  }
   const retry = document.createElement("button");
   retry.className = "toolbar-button";
   retry.type = "button";

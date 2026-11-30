@@ -5,9 +5,10 @@ from http.client import HTTPException
 
 from draft_tool import draft_content
 from model_client import ModelError, RESOURCE, request, response_settings
-from web_search import web_search
+from web_search import _public_link
 
 NAMESPACE = "blog"
+SEARCH_META = {"query": "OpenAI 网页搜索", "provider": "OpenAI"}
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,6 @@ TOOLS = [
     definition("listArticles", "列出最近发布的 Hugo 文章。", []),
     definition("getArticle", "按查询结果给出的文章 ID 或同站文章链接读取正文。", ["id"]),
     definition("searchSiteArticles", "在已发布文章中搜索标题、标签或正文，返回出处。", ["query"]),
-    definition("webSearch", "通过公网搜索外部资料，返回有链接的来源。查询词只包含可公开的信息，勿发送站长或会话的私有数据。", ["query"]),
     definition("autoTagArticles", "仅在站长当前明确要求批量打标时生成待确认预览。query 留空选近期，limit 为 1 至 10 的数字字符串，categories 为站长指定的分类，未指定则留空。", ["query", "limit", "categories"]),
     definition("createArticle", "仅在站长当前明确要求撰写文章草稿时，生成待确认的 Markdown 草稿预览。", ["title", "body"]),
 ]
@@ -59,6 +59,7 @@ def execute_read(catalog, name, arguments):
 
 def consume(payload, headers):
     output_items = {}
+    announced = False
     with request(RESOURCE + "/responses", json.dumps(payload).encode(), headers) as response:
         for line in response:
             if not line.startswith(b"data:"):
@@ -70,6 +71,9 @@ def consume(payload, headers):
             kind = event.get("type")
             if kind == "response.output_text.delta":
                 yield event.get("delta", "")
+            elif kind == "response.web_search_call.in_progress" and not announced:
+                announced = True
+                yield SearchUpdate({**SEARCH_META, "state": "running"})
             elif kind == "response.output_item.done":
                 output_items[event["output_index"]] = event["item"]
             elif kind == "response.completed":
@@ -125,16 +129,21 @@ def wizard_stream(messages, catalog):
     payload = {
         "model": model, "input": inputs, "instructions": instructions,
         "store": False, "stream": True, "include": ["reasoning.encrypted_content"],
-        "tools": [{"type": "namespace", "name": NAMESPACE, "description": "Hugo 站内文章、公网搜索和待确认草稿", "tools": TOOLS}],
+        "tools": [
+            {"type": "namespace", "name": NAMESPACE, "description": "Hugo 站内文章和待确认草稿", "tools": TOOLS},
+            {"type": "web_search"},
+        ],
     }
     total_chars = 0
-    web_calls = 0
+    sources = {}
     try:
         for _ in range(4):
             output = None
             had_text = False
             for item in consume(payload, headers):
-                if isinstance(item, str):
+                if isinstance(item, SearchUpdate):
+                    yield item
+                elif isinstance(item, str):
                     if not item:
                         continue
                     had_text |= bool(item.strip())
@@ -146,6 +155,22 @@ def wizard_stream(messages, catalog):
                     output = item
             if output is None:
                 raise ModelError("未收到工具响应")
+            web_calls = [item for item in output if item.get("type") == "web_search_call"]
+            for item in output:
+                if item.get("type") != "message":
+                    continue
+                for block in item.get("content", []):
+                    for note in block.get("annotations", []):
+                        if note.get("type") == "url_citation":
+                            url = _public_link(note.get("url"))
+                            if url:
+                                sources[url] = {"title": note.get("title") or url, "url": url}
+            if web_calls or sources:
+                ok = bool(sources) or any(call.get("status") == "completed" for call in web_calls)
+                yield SearchUpdate({**SEARCH_META, "state": "finished", "ok": ok,
+                                    "results": list(sources.values()),
+                                    "actions": [call.get("action", {}).get("type") for call in web_calls
+                                                if call.get("status") == "completed" and call.get("action")]})
             calls = validated_calls(output)
             if not calls:
                 if not had_text:
@@ -160,6 +185,15 @@ def wizard_stream(messages, catalog):
                                 yield text
                 if not had_text:
                     raise ModelError("模型没有返回文本")
+                text = "".join(block.get("text", "") for item in output if item.get("type") == "message"
+                               for block in item.get("content", []) if block.get("type") == "output_text")
+                missing = [url for url in sources if "](" + url + ")" not in text]
+                if missing:
+                    links = []
+                    for index, url in enumerate(missing, 1):
+                        target = url.replace("(", "%28").replace(")", "%29")
+                        links.append(f"[来源 {index}]({target})")
+                    yield "\n\n" + " · ".join(links)
                 return
 
             tags = [args for name, _, args in calls if name == "autoTagArticles"]
@@ -180,17 +214,7 @@ def wizard_stream(messages, catalog):
 
             inputs.extend(output)
             for name, call_id, args in calls:
-                if name == "webSearch":
-                    web_calls += 1
-                    query = args["query"]
-                    if web_calls <= 2:
-                        yield SearchUpdate({"state": "running", "query": query})
-                        result = web_search(query)
-                        yield SearchUpdate({**result, "state": "finished", "query": query})
-                    else:
-                        result = {"error": "本次对话已达到联网搜索次数上限"}
-                else:
-                    result = execute_read(catalog, name, args)
+                result = execute_read(catalog, name, args)
                 inputs.append({
                     "type": "function_call_output", "call_id": call_id,
                     "output": json.dumps(result, ensure_ascii=False),
