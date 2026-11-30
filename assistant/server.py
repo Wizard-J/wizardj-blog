@@ -260,9 +260,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", return_target(self.path))
             self.end_headers()
         elif path == "/assistant/visits/":
-            interval = parse_qs(url.query).get("days", ["1"])[0]
+            filters = parse_qs(url.query)
+            interval = filters.get("days", ["1"])[0]
             days = next((n for n in RANGES if str(n) == interval), 1)
-            self.send_bytes(200, "text/html; charset=utf-8", self.server.visits.dashboard(days).encode())
+            page = self.server.visits.dashboard(days, filters.get("source", [""])[0], filters.get("type", [""])[0])
+            self.send_bytes(200, "text/html; charset=utf-8", page.encode())
         elif path in PAGES:
             filename, content_type = PAGES[path]
             self.send_bytes(200, content_type, (ROOT / filename).read_bytes())

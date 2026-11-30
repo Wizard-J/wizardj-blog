@@ -9,10 +9,20 @@
 <header class="app-header"><a class="toolbar-button" href="/assistant/admin/">返回站长后台</a></header>
 <main>
   <h1>访问记录</h1>
-  <nav aria-label="统计时段">{filters}</nav>
-  <p class="metric"><strong>{total}</strong> 次页面浏览</p>
+  <form method="get" aria-label="访问记录筛选">
+    <label>时段<select name="days">{periods}</select></label>
+    <label>来源<select name="source">{sources}</select></label>
+    <label>页面类型<select name="type">{types}</select></label>
+    <button type="submit">应用筛选</button>
+  </form>
+  <p class="metric"><strong>{total}</strong> 次页面浏览 <span>涉及 <b>{pages}</b> 个页面</span></p>
   <p class="note">按北京时间统计公开页面的打开次数，刷新会再次计入。仅统计浏览器成功上报的访问。</p>
   {empty}
+  <section class="trend"><h2>{granularity}浏览趋势</h2>{trend}</section>
+  <div class="breakdowns">
+    <section><h2>访问来源</h2><ul>{by_source}</ul></section>
+    <section><h2>页面类型</h2><ul>{by_type}</ul></section>
+  </div>
   <h2>热门页面</h2>
   <ol>{popular}</ol>
   <h2>最近访问</h2>

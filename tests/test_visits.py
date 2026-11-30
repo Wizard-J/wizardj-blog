@@ -40,3 +40,32 @@ class VisitTests(unittest.TestCase):
     def test_beijing_day_boundary(self):
         stamp = datetime(2026, 11, 29, 16, 0, tzinfo=timezone.utc)
         self.assertEqual(start_of_range(stamp, 1), int(stamp.timestamp()))
+
+    def test_existing_rows_support_filters_and_zero_filled_trends(self):
+        from unittest.mock import patch
+        from visits import page_type
+
+        now = datetime(2026, 11, 30, 16, 30, tzinfo=timezone.utc)
+        stamp = int(now.timestamp())
+        with sqlite3.connect(self.visits.database) as db:
+            db.executemany("INSERT INTO visits VALUES (?,?,?,?)", [
+                (stamp - 3600, "/archives/story/", "Earlier", "external"),
+                (stamp, "/archives/story/", "Story", "direct"),
+                (stamp, "/tags/", "Topics", "internal"),
+            ])
+        with patch("visits.datetime", wraps=datetime) as clock:
+            clock.now.return_value = now
+            today = self.visits.dashboard(1)
+            self.assertIn("<strong>2</strong>", today)
+            self.assertIn('<th scope="row">00:00</th><td>2</td>', today)
+            self.assertIn("1 次 · 50.0%", today)
+            week = self.visits.dashboard(7, "external", "article")
+            self.assertIn("<strong>1</strong>", week)
+            self.assertIn("Earlier", week)
+            self.assertNotIn("Topics", week)
+            self.assertIn('<th scope="row">11-30</th><td>1</td>', week)
+            self.assertIn('<th scope="row">12-01</th><td>0</td>', week)
+            self.assertIn("<strong>0</strong>", self.visits.dashboard(30, "internal", "article"))
+        self.assertEqual(page_type("/archives/page/2/"), "list")
+        self.assertEqual(page_type("/page/2/"), "list")
+        self.assertEqual(page_type("/tags/前沿/"), "tags")

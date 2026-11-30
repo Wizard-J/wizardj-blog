@@ -10,12 +10,58 @@ from urllib.parse import quote, unquote
 BEIJING = timezone(timedelta(hours=8))
 SOURCES = {"direct": "直接或未知", "internal": "站内跳转", "external": "外部链接"}
 SECTIONS = {"about", "archives", "tags", "categories", "page", "pages", "posts"}
+PAGE_TYPES = {"home": "首页", "list": "文章列表", "article": "文章详情", "tags": "标签",
+              "categories": "分类", "about": "关于", "other": "其他页面"}
 RANGES = {1: "今天", 7: "近 7 天", 30: "近 30 天"}
 
 
 def start_of_range(now, days):
     midnight = now.astimezone(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
     return int((midnight - timedelta(days=days - 1)).timestamp())
+
+
+def page_type(path):
+    if path == "/":
+        return "home"
+    parts = path.strip("/").split("/")
+    section = parts[0]
+    if section in ("about", "tags", "categories"):
+        return section
+    if section == "page":
+        return "list"
+    if section in ("archives", "posts"):
+        return "article" if len(parts) == 2 and parts[1] != "page" else "list"
+    return "other"
+
+
+def choice_options(labels, selected):
+    return "".join(f'<option value="{key}"{" selected" if key == selected else ""}>{label}</option>'
+                   for key, label in labels.items())
+
+
+def breakdown(labels, counts, total):
+    items = []
+    for key, count in sorted(counts.items(), key=lambda pair: -pair[1]):
+        percent = count / total * 100
+        items.append(f'<li><span>{labels[key]}</span><span>{count} 次 · {percent:.1f}%</span></li>')
+    return "".join(items) or '<li class="muted">暂无记录</li>'
+
+
+def trend_html(buckets, since, step, last):
+    points = [(datetime.fromtimestamp(ts, BEIJING).strftime("%H:00" if step == 3600 else "%m-%d"),
+               buckets.get((ts - since) // step, 0)) for ts in range(since, last + 1, step)]
+    peak = max(1, max(count for _, count in points))
+    width = 600 / len(points)
+    bars, rows = [], []
+    for index, (label, count) in enumerate(points):
+        height = 84 * count / peak
+        bars.append(f'<rect x="{index * width + width * .12:.2f}" y="{84-height:.2f}" '
+                    f'width="{width * .76:.2f}" height="{height:.2f}"><title>{label} · {count} 次</title></rect>')
+        rows.append(f'<tr><th scope="row">{label}</th><td>{count}</td></tr>')
+    return (f'<svg viewBox="0 0 600 85" preserveAspectRatio="none" aria-hidden="true">{"".join(bars)}</svg>'
+            f'<div class="axis"><span>{points[0][0]}</span><span>{points[-1][0]}</span></div>'
+            '<details><summary>查看趋势明细</summary><table><thead><tr><th>时段</th><th>浏览次数</th></tr>'
+            f'</thead><tbody>{"".join(rows)}</tbody></table></details>')
 
 
 class Visits:
@@ -54,26 +100,51 @@ class Visits:
             db.execute("DELETE FROM visits WHERE ts < ?", (start_of_range(now, 30),))
             db.execute("INSERT INTO visits VALUES (?,?,?,?)", (int(now.timestamp()), path, label[:256], source))
 
-    def dashboard(self, days):
+    def dashboard(self, days, source="", kind=""):
         now = datetime.now(BEIJING)
-        since = (start_of_range(now, days),)
+        since = start_of_range(now, days)
+        step = 3600 if days == 1 else 86400
+        where = "ts >= ? AND ts <= ?"
+        params = [since, int(now.timestamp())]
+        if source in SOURCES:
+            where += " AND source = ?"
+            params.append(source)
+        if kind in PAGE_TYPES:
+            where += " AND page_type(path) = ?"
+            params.append(kind)
+
         with closing(sqlite3.connect(self.database)) as db, db:
+            db.create_function("page_type", 1, page_type, deterministic=True)
             db.execute("DELETE FROM visits WHERE ts < ?", (start_of_range(now, 30),))
-            total = db.execute("SELECT COUNT(*) FROM visits WHERE ts>=?", since).fetchone()[0]
-            popular = db.execute("""SELECT path,title,COUNT(*) AS views,MAX(rowid) FROM visits
-                                    WHERE ts>=? GROUP BY path ORDER BY views DESC,path LIMIT 10""", since).fetchall()
-            recent = db.execute("""SELECT path,title,ts,source FROM visits WHERE ts>=?
-                                   ORDER BY ts DESC,rowid DESC LIMIT 50""", since).fetchall()
+            total, pages = db.execute(f"SELECT count(*),count(DISTINCT path) FROM visits WHERE {where}",
+                                      params).fetchone()
+            by_source = dict(db.execute(f"SELECT source,count(*) FROM visits WHERE {where} GROUP BY source", params))
+            by_type = dict(db.execute(f"SELECT page_type(path),count(*) FROM visits WHERE {where} GROUP BY 1", params))
+            buckets = dict(db.execute(f"SELECT (ts-?)/?,count(*) FROM visits WHERE {where} GROUP BY 1",
+                                      [since, step, *params]))
+            popular = db.execute(f"""SELECT path,title,COUNT(*) AS views,MAX(rowid) FROM visits
+                                    WHERE {where} GROUP BY path ORDER BY views DESC,path LIMIT 10""", params).fetchall()
+            recent = db.execute(f"""SELECT path,title,ts,source FROM visits WHERE {where}
+                                   ORDER BY ts DESC,rowid DESC LIMIT 50""", params).fetchall()
+
         def link(path, title):
             return f'<a href="{quote(path)}">{escape(title)}</a>'
-        ranks = "".join(f"<li>{link(p,t)} <b>{n} 次</b></li>" for p,t,n,_ in popular)
+
+        ranks = "".join(f"<li>{link(path, title)} <b>{count} 次</b></li>" for path, title, count, _ in popular)
         rows = []
-        for p,t,stamp,source in recent:
+        for path, title, stamp, origin in recent:
             clock = datetime.fromtimestamp(stamp, BEIJING).strftime("%m-%d %H:%M:%S")
-            rows.append(f"<tr><td>{clock}</td><td>{link(p,t)}</td><td>{SOURCES[source]}</td></tr>")
-        filters = " ".join(f'<a href="?days={n}" aria-current="{str(n == days).lower()}">{label}</a>'
-                           for n,label in RANGES.items())
-        template = Path(__file__).with_name("visits.html").read_text(encoding="utf-8")
-        values = {"filters": filters, "total": str(total), "popular": ranks, "rows": "".join(rows),
-                  "empty": "" if total else "<p>这段时间还没有访问记录。</p>"}
-        return template.format_map(values)
+            rows.append(f"<tr><td>{clock}</td><td>{link(path, title)}</td><td>{SOURCES[origin]}</td></tr>")
+        values = {
+            "periods": choice_options(RANGES, days),
+            "sources": choice_options({"": "全部来源", **SOURCES}, source),
+            "types": choice_options({"": "全部页面", **PAGE_TYPES}, kind),
+            "total": str(total), "pages": str(pages),
+            "by_source": breakdown(SOURCES, by_source, total),
+            "by_type": breakdown(PAGE_TYPES, by_type, total),
+            "granularity": "分时" if days == 1 else "逐日",
+            "trend": trend_html(buckets, since, step, int(now.timestamp())),
+            "popular": ranks, "rows": "".join(rows),
+            "empty": "" if total else "<p>当前条件下没有已记录的访问。</p>",
+        }
+        return Path(__file__).with_name("visits.html").read_text(encoding="utf-8").format_map(values)
