@@ -10,6 +10,10 @@
     {{ end }}
   </header>
   {{ with .Params.cover }}<img class="cover" src="{{ . }}" alt="">{{ end }}
-  <div class="article-body">{{ .Content }}</div>
+  <div class="article-body">{{ $body := .Content }}
+    {{ if hasPrefix .Title "技术前沿日报" }}
+      {{ $body = replaceRE `<p>\*\*([\p{Han}]{2,12})｜\*\*` `<p><strong>${1}</strong>｜` $body }}
+    {{ end }}
+    {{ $body | safeHTML }}</div>
 </article>
 {{ end }}
