@@ -1,0 +1,108 @@
+--- a/cloud-bridge.mjs
++++ b/cloud-bridge.mjs
+@@ -48,7 +48,6 @@
+       } else if (text) {
+         try {
+           answer = await chat.reply(text);
+-          if (apiConfig) console.log('openai_api_reply_generated', apiConfig.model);
+         }
+         catch { console.error('gpt_reply_failed'); answer = 'GPT 暂时无法回复，请稍后再试。'; }
+       } else {
+--- a/gpt-chat.mjs
++++ b/gpt-chat.mjs
+@@ -3,9 +3,18 @@
+ const resource = 'https://api.openai.com/v1';
+ const requiredScope = 'chatgpt.tokens.use.direct';
+ 
++class ProjectQuotaError extends Error {}
++const quotaCodes = new Set(['insufficient_quota', 'credit_balance_exhausted']);
++
+ async function api(url, options = {}) {
+   const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(45000) });
+-  if (!response.ok) throw new Error(`GPT 接口返回 HTTP ${response.status}`);
++  if (!response.ok) {
++    if (options.headers?.['OpenAI-Project']) {
++      const detail = await response.json().catch(() => null);
++      if (quotaCodes.has(detail?.error?.code)) throw new ProjectQuotaError('API 项目额度不足');
++    }
++    throw new Error(`GPT 接口返回 HTTP ${response.status}`);
++  }
+   return response;
+ }
+ 
+@@ -65,7 +74,6 @@
+ }
+ 
+ export async function respond(account, input) {
+-  const useSearch = Boolean(account.project);
+   const response = await api(resource + '/responses', {
+     method: 'POST',
+     headers: {
+@@ -75,10 +83,8 @@
+     },
+     body: JSON.stringify({
+       model: account.model, input, store: false, stream: true,
+-      ...(useSearch ? { tools: [{ type: 'web_search' }], tool_choice: 'auto' } : {}),
+-      instructions: useSearch
+-        ? '你是用户的微信聊天助手。用用户所用语言简洁回复。用户要求查证或询问当前、最新、近期可能变化的信息时，先用网页搜索，优先使用官方网站和一手公告；无法核实就说明。对于访问服务器或执行任务的请求，说明云端执行未启用。'
+-        : '你是用户的微信聊天助手。用用户所用语言简洁回复。对于访问服务器或执行任务的请求，说明云端执行未启用。',
++      tools: [{ type: 'web_search' }], tool_choice: 'auto',
++      instructions: '你是用户的微信聊天助手。用用户所用语言简洁回复。用户要求查证或询问当前、最新、近期可能变化的信息时，先用网页搜索，优先使用官方网站和一手公告；无法核实就说明。对于访问服务器或执行任务的请求，说明云端执行未启用。',
+     }),
+   });
+   let buffer = '', output = '';
+@@ -94,11 +100,13 @@
+       if (event.type === 'response.output_text.delta') output += event.delta;
+       if (event.type === 'response.failed' || event.type === 'response.incomplete' || event.type === 'error') {
+         const code = event.response?.error?.code || event.code;
++        if (!output && account.project && quotaCodes.has(code)) throw new ProjectQuotaError(code);
++        if (event.type === 'error' && !code && !event.message) continue;
+         throw new Error(code && /^[a-z0-9_]{1,80}$/.test(code) ? code : 'GPT 回复未完成');
+       }
+       if (event.type === 'response.completed' && output.trim()) {
+         const answer = output.trim();
+-        return useSearch ? withSearchSources(answer, event.response?.output ?? []) : answer;
++        return withSearchSources(answer, event.response?.output ?? []);
+       }
+     }
+   }
+@@ -110,17 +118,29 @@
+   return {
+     reset() { history = []; },
+     async reply(text) {
+-      let account = apiConfig ? {
+-        access_token: fs.readFileSync(apiConfig.keyFile, 'utf8').trim(),
+-        project: apiConfig.project,
+-        model: apiConfig.model,
+-      } : JSON.parse(fs.readFileSync(file, 'utf8'));
+-      if (!apiConfig && account.expires_at < Date.now() + 60000) {
+-        const tokens = await exchange({ grant_type: 'refresh_token', client_id: account.client_id, refresh_token: account.refresh_token });
+-        account = saveAccount(file, account, tokens);
+-      }
+       const input = [...history, { role: 'user', content: text }];
+-      const answer = await respond(account, input);
++      let answer;
++      if (apiConfig) {
++        try {
++          answer = await respond({
++            access_token: fs.readFileSync(apiConfig.keyFile, 'utf8').trim(),
++            project: apiConfig.project, model: apiConfig.model,
++          }, input);
++          console.log('openai_api_reply_generated', apiConfig.model);
++        } catch (error) {
++          if (!(error instanceof ProjectQuotaError)) throw error;
++          console.warn('openai_project_quota_exhausted');
++        }
++      }
++      if (answer === undefined) {
++        let account = JSON.parse(fs.readFileSync(file, 'utf8'));
++        if (account.expires_at < Date.now() + 60000) {
++          const tokens = await exchange({ grant_type: 'refresh_token', client_id: account.client_id, refresh_token: account.refresh_token });
++          account = saveAccount(file, account, tokens);
++        }
++        answer = await respond(account, input);
++        console.log('subscription_reply_generated', account.model);
++      }
+       history = [...input, { role: 'assistant', content: answer }].slice(-12);
+       return answer;
+     },
