@@ -27,9 +27,10 @@ const contextRetry = document.querySelector("#context-retry");
 const personaButton = document.querySelector("#persona-button");
 const personaOptions = document.querySelector("#persona-options");
 const personaSwitcher = personaButton.parentElement;
+const isColumns = location.pathname === "/assistant/columns/";
 const isAdmin = location.pathname === "/assistant/admin/";
 const requestedPersona = new URL(location.href).searchParams.get("persona");
-const persona = isAdmin ? "wizard" : ["wizard", "english"].includes(requestedPersona) ? requestedPersona : "munger";
+const persona = isAdmin || isColumns ? "wizard" : ["wizard", "english"].includes(requestedPersona) ? requestedPersona : "munger";
 const isEnglish = persona === "english";
 const isWizard = persona === "wizard";
 document.querySelectorAll("dialog:not(#assistant-panel)").forEach(dialog => {
@@ -516,7 +517,6 @@ function returnInPanel() {
   leavePanel(view);
   const previous = currentPanel();
   revealPanelView(previous, "back");
-  if (previous.id === "frontier-dialog") document.querySelector("#frontier-refresh").click();
   const destination = previous.contains(trigger) && trigger.isConnected && !trigger.disabled
     ? trigger : previous.querySelector(".panel-close");
   destination.focus({preventScroll: true});
@@ -1188,7 +1188,7 @@ clear.addEventListener("click", () => {
 });
 
 restoreComposer();
-const sessionReady = isAdmin ? Promise.resolve() : restoreSession();
+const sessionReady = isAdmin || isColumns ? Promise.resolve() : restoreSession();
 
 const memoryDialog = document.querySelector("#memory-dialog");
 const memoryStatus = document.querySelector("#memory-status");
@@ -1706,8 +1706,15 @@ if (isWizard) {
     }
   });
 
-  const dialog = document.querySelector("#frontier-dialog");
-  const enabled = document.querySelector("#frontier-enabled");
+}
+
+if (isColumns) {
+  const dialog = document.querySelector("#columns-page");
+  let selectedColumn = "frontier";
+  const columns = new Map(Array.from(dialog.querySelectorAll("[data-column]"), row => [
+    row.dataset.column, {choice: row.querySelector(".column-choice"), toggle: row.querySelector("input"), next: row.querySelector("[data-schedule-status]"),
+      name: row.querySelector("strong").textContent, data: null, pending: false, error: ""},
+  ]));
   const status = document.querySelector("#frontier-status");
   const start = document.querySelector("#frontier-start");
   const refresh = document.querySelector("#frontier-refresh");
@@ -1716,69 +1723,95 @@ if (isWizard) {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai",
   });
   let timer;
-  let pending = false;
-  function renderOverview(data) {
-    enabled.checked = data.enabled;
-    enabled.disabled = !data.can_publish && !data.enabled;
-    document.querySelector("#frontier-next").textContent = data.next
-      ? "下次运行 " + time.format(new Date(data.next)) + "（北京时间）" : "自动运行已关闭";
-    start.disabled = data.runs.some(run => run.status === "running");
+  function renderOverview() {
+    const key = selectedColumn;
+    const column = columns.get(key);
+    const data = column.data;
+    start.disabled = column.pending || !data || data.runs.some(run => run.status === "running");
+    refresh.disabled = column.pending;
+    status.textContent = column.error || (!data ? "正在读取运行记录…" : data.runs.length ? "" : "暂无运行记录");
     runs.replaceChildren();
-    for (const run of data.runs) {
+    for (const run of data?.runs || []) {
       const row = document.createElement("li");
       const title = document.createElement("strong");
-      title.textContent = run.title || "前沿站任务";
+      title.textContent = run.title || (run.edition ? "定时生成" : "手动生成");
       const details = document.createElement("p");
-      const phase = run.url ? "已发布" : run.error ? "失败 · " + run.error : run.stage || "已生成草稿";
+      const phase = run.url ? "已发布" : run.error ? "失败" : run.stage || "已生成草稿";
       details.textContent = [run.started && time.format(new Date(run.started)),
         run.edition ? "定时" : "手动", phase,
         ...Object.entries(run.model_routes || {}).map(([stage, route]) => stage + " · " + route),
         run.source_count && run.source_count + " 篇来源", ...(run.issues || [])].filter(Boolean).join(" · ");
       row.append(title, details);
+      if (run.error && !run.url) {
+        const reason = document.createElement("p");
+        reason.className = "column-run-error";
+        reason.textContent = run.error;
+        row.append(reason);
+      }
       if (run.status === "done") {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "toolbar-button";
         button.textContent = run.url ? "查看发布记录" : "预览与发布";
-        button.onclick = () => openPublicationPreview("frontier", run.id, button);
+        button.onclick = () => openPublicationPreview(key, run.id, button);
         const link = document.createElement("a");
         link.className = "toolbar-button";
         link.textContent = "下载草稿";
-        link.href = apiUrl("frontier/download?id=" + encodeURIComponent(run.id));
+        link.href = apiUrl("frontier/download?channel=" + key + "&id=" + encodeURIComponent(run.id));
         row.append(button, link);
       }
       runs.append(row);
     }
-    status.textContent = data.runs.length ? "" : "暂无运行记录";
   }
-  async function updateFrontier(action, payload) {
-    if (pending) return;
+  function scheduleRefresh() {
     clearTimeout(timer);
-    pending = true;
-    enabled.disabled = start.disabled = refresh.disabled = true;
+
+    const active = [...columns.values()].some(c => c.data?.runs.some(run => run.status === "running"));
+    timer = setTimeout(refreshColumns, active ? 4000 : 30000);
+  }
+  async function updateColumn(key, action, payload) {
+    const column = columns.get(key);
+    if (column.pending) return;
+    column.pending = true;
+    column.toggle.disabled = true;
+    if (selectedColumn === key) {
+      start.disabled = refresh.disabled = true;
+    }
+    const path = action => "frontier/" + action + "?channel=" + key;
     try {
-      if (action) await requestJson("frontier/" + action, payload);
-      renderOverview(await requestJson("frontier/overview"));
+      if (action) await requestJson(path(action), payload);
+      column.data = await requestJson(path("overview"));
+      column.toggle.checked = column.data.enabled;
+      column.next.textContent = column.data.next
+        ? "下次运行 " + time.format(new Date(column.data.next)) + "（北京时间）" : "自动运行已关闭";
+      column.error = "";
     } catch (error) {
-      status.textContent = error.message;
-      if (action === "schedule") enabled.checked = !payload.enabled;
+      column.toggle.checked = Boolean(column.data?.enabled);
+      column.error = error.message;
+      column.next.textContent = column.error;
     } finally {
-      pending = false;
-      refresh.disabled = false;
-      timer = setTimeout(() => {
-        if (currentPanel() === dialog) updateFrontier();
-      }, start.disabled ? 4000 : 30000);
+      column.pending = false;
+      column.toggle.disabled = !column.data || (!column.data.can_publish && !column.data.enabled);
+      if (selectedColumn === key) renderOverview();
+      scheduleRefresh();
     }
   }
-  function openFrontier(event) {
-    if (showPanel(dialog, event.currentTarget)) updateFrontier();
+  function refreshColumns() {
+    for (const key of columns.keys()) updateColumn(key);
   }
-  document.querySelector("#frontier-button").addEventListener("click", openFrontier);
-  document.querySelector("#admin-frontier").addEventListener("click", openFrontier);
-  dialog.addEventListener("panel-leave", () => clearTimeout(timer));
-  enabled.onchange = () => updateFrontier("schedule", {enabled: enabled.checked});
-  start.onclick = () => updateFrontier("start", {});
-  refresh.onclick = () => updateFrontier();
+  refreshColumns();
+  for (const [key, column] of columns) {
+    column.choice.onclick = () => {
+      selectedColumn = key;
+      for (const [id, item] of columns) item.choice.setAttribute("aria-pressed", String(id === key));
+      document.querySelector("#column-task-heading").textContent = column.name + " · 最近任务";
+      renderOverview();
+    };
+    column.toggle.onchange = () => updateColumn(key, "schedule", {enabled: column.toggle.checked});
+  }
+
+  start.onclick = () => updateColumn(selectedColumn, "start", {});
+  refresh.onclick = refreshColumns;
 }
 
 for (const link of document.querySelectorAll("[data-ops-link]")) {
@@ -1788,7 +1821,12 @@ for (const link of document.querySelectorAll("[data-ops-link]")) {
 }
 
 const entryUrl = new URL(location.href);
-if (isAdmin) {
+if (isColumns) {
+  document.title = "栏目自动运维 · 站长后台";
+  document.querySelector("#columns-page").hidden = false;
+  for (const element of [scrollArea, document.querySelector(".composer"), personaSwitcher, historyButton, toolsButton, clear]) element.hidden = true;
+  document.querySelector("#admin-link").textContent = "返回站长后台";
+} else if (isAdmin) {
   document.title = "站长后台";
   document.querySelector("#admin-home").hidden = false;
   scrollArea.hidden = document.querySelector(".composer").hidden = true;
@@ -1803,7 +1841,7 @@ if (isAdmin) {
   }
 }
 const entryPanel = entryUrl.searchParams.get("panel");
-if (!isAdmin && ["tools", "history", "draft"].includes(entryPanel)) {
+if (!isAdmin && !isColumns && ["tools", "history", "draft"].includes(entryPanel)) {
   entryUrl.searchParams.delete("panel");
   history.replaceState(null, "", entryUrl);
   if (entryPanel === "history") historyButton.click();

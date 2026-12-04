@@ -14,7 +14,7 @@ import logging
 from frontier_schedule import BEIJING, FrontierSchedule
 from publisher import PublishError
 from remote_publish import RemotePublishError
-from frontier import collect_sources, generate_article, review_article, revise_article, write_draft
+from frontier import CHANNELS, collect_sources, generate_article, review_article, revise_article, write_draft
 from model_client import ModelError, route_notice
 from state import require_private
 
@@ -23,7 +23,10 @@ INTERRUPTED = "上次试跑中断，请重新发起。"
 
 
 class FrontierRunner:
-    def __init__(self, directory, model_lock):
+    def __init__(self, directory, model_lock, channel="frontier"):
+        if channel not in CHANNELS:
+            raise ValueError("无效的栏目")
+        self.channel = channel
         self.directory = Path(directory).expanduser().absolute()
         if self.directory.is_symlink() or {"content", "public", "static", "releases"}.intersection(
             self.directory.resolve().parts
@@ -78,7 +81,7 @@ class FrontierRunner:
 
     def _filename(self, identifier):
         self._state_path(identifier)
-        return f"wizard-frontier-{identifier}.md"
+        return f"wizard-{self.channel}-{identifier}.md"
 
     def records(self):
         paths = sorted(self.directory.glob("????????-????-????-????-????????????.json"),
@@ -99,7 +102,7 @@ class FrontierRunner:
         try:
             lock = self._lock()
         except BlockingIOError:
-            raise BlockingIOError("已有前沿站任务正在运行") from None
+            raise BlockingIOError(f"{CHANNELS[self.channel].name}已有任务正在运行") from None
         if not self.model_lock.acquire(blocking=False):
             os.close(lock)
             raise BlockingIOError("助手正在使用模型，请稍后再试")
@@ -124,20 +127,20 @@ class FrontierRunner:
             for previous in self.records():
                 if previous.get("sources") and self.receipt(previous["id"]):
                     excluded.update(previous["sources"])
-            sources = collect_sources(4, excluded)
+            sources = collect_sources(1 if self.channel == "books" else 4, excluded, self.channel)
             now = datetime.now(BEIJING)
             state.update(stage="生成文章", source_count=len(sources))
             self._save_state(state)
-            title, content = generate_article(sources, now)
+            title, content = generate_article(sources, now, self.channel)
             state.update(stage="核验来源", title=title)
             self._save_state(state)
-            issues = review_article(title, content, sources)
+            issues = review_article(title, content, sources, self.channel)
             if issues and generation and not any("审核不可用" in issue for issue in issues):
                 state.update(stage="按核验意见修订", issues=issues)
                 self._save_state(state)
                 try:
-                    revised_title, revised_body = revise_article(title, content, sources, issues)
-                    issues = review_article(revised_title, revised_body, sources)
+                    revised_title, revised_body = revise_article(title, content, sources, issues, self.channel)
+                    issues = review_article(revised_title, revised_body, sources, self.channel)
                     title, content = revised_title, revised_body
                 except (ValueError, ModelError, OSError):
                     issues = [*issues, "本次修订未完成，已保留原稿"]
@@ -145,7 +148,7 @@ class FrontierRunner:
                          sources=[s.candidate.url for s in sources if s.candidate.url in content])
             with tempfile.TemporaryDirectory(prefix=".draft-", dir=self.directory) as staging:
                 draft = Path(staging) / "draft.md"
-                write_draft(draft, title, content, sources, issues, now)
+                write_draft(draft, title, content, sources, issues, now, self.channel)
                 with draft.open("rb") as article:
                     os.fsync(article.fileno())
                 os.link(draft, self.directory / self._filename(identifier))

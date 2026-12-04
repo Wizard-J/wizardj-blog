@@ -236,3 +236,32 @@ textarea::placeholder { color: var(--muted); }
 #caption-lines small, #caption-status { color: #b9d4e4; font-size: .8rem; }
 #caption-lines article + article { margin-top: .75rem; }
 #caption-status { margin: .4rem 0 0; }
+
+/* The column button selects task history. The adjacent switch controls publishing. */
+.column-settings { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 12px 0 20px; }
+.column-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 12px; }
+.column-setting + .column-setting { border-top: 1px solid var(--border); }
+.column-setting:has(.column-choice[aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.column-choice { flex: 1; min-width: 0; padding: 12px; border: 0; border-inline-start: 3px solid transparent; text-align: start; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.column-choice[aria-pressed="true"] { border-inline-start-color: var(--accent); color: var(--accent); }
+.column-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.column-choice span { display: block; margin-top: 3px; color: var(--muted); font-size: .8rem; }
+.column-setting label { display: inline-flex; align-items: center; min-height: 44px; gap: 6px; white-space: nowrap; font-size: .85rem; cursor: pointer; }
+.column-setting input { appearance: none; width: 32px; height: 19px; border: 1px solid var(--border-strong); background: var(--muted); border-radius: 12px; position: relative; margin: 0; cursor: pointer; }
+.column-setting input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: white; }
+.column-setting input:checked { background: var(--accent); border-color: var(--accent); }
+.column-setting input:checked::before { transform: translateX(13px); }
+.column-setting input:disabled { opacity: .55; }
+@media (forced-colors: active) { .column-setting input { appearance: auto; } .column-setting input::before { display: none; } }
+#frontier-runs li { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+#frontier-runs p { margin: 4px 0; font-size: .85rem; color: var(--muted); font-weight: normal; }
+#frontier-runs .column-run-error { color: var(--text); }
+
+.columns-content { width: min(960px, 100%); box-sizing: border-box; margin: auto; padding: clamp(16px, 4vw, 40px); }
+.columns-content .column-settings { margin-block: 20px 28px; }
+@media (min-width: 800px) {
+  .columns-content .column-settings { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .columns-content .column-setting { display: grid; gap: 0; padding: 0; align-content: start; }
+  .columns-content .column-setting + .column-setting { border-top: 0; border-inline-start: 1px solid var(--border); }
+  .columns-content .column-setting label { padding-inline: 15px; }
+}

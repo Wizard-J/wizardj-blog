@@ -41,6 +41,33 @@
       <button class="new-chat" id="clear" type="button" aria-label="新建对话"><span aria-hidden="true">＋</span> 新建</button>
     </div>
   </header>
+  <main class="scroll-area" id="columns-page" hidden>
+    <div class="columns-content">
+      <h1>栏目自动运维</h1>
+        <p class="context-hint">已启用的栏目每天北京时间 07:00 起依次采集并生成文章。审核通过后自动发布，需复核的文章保留为草稿。</p>
+        <div class="column-settings" aria-label="栏目发布计划">
+          <div class="column-setting" data-column="frontier">
+            <button type="button" class="column-choice" aria-label="查看巫师前沿站任务" aria-pressed="true"><strong>巫师前沿站</strong><span data-schedule-status>正在读取计划…</span></button>
+            <label><input type="checkbox" role="switch" aria-label="巫师前沿站自动发布" disabled> 自动发布</label>
+          </div>
+          <div class="column-setting" data-column="books">
+            <button type="button" class="column-choice" aria-label="查看书虫漫步任务" aria-pressed="false"><strong>书虫漫步</strong><span data-schedule-status>正在读取计划…</span></button>
+            <label><input type="checkbox" role="switch" aria-label="书虫漫步自动发布" disabled> 自动发布</label>
+          </div>
+          <div class="column-setting" data-column="tech">
+            <button type="button" class="column-choice" aria-label="查看技术猎手任务" aria-pressed="false"><strong>技术猎手</strong><span data-schedule-status>正在读取计划…</span></button>
+            <label><input type="checkbox" role="switch" aria-label="技术猎手自动发布" disabled> 自动发布</label>
+          </div>
+        </div>
+        <h3 id="column-task-heading">巫师前沿站 · 最近任务</h3>
+        <div class="dialog-actions">
+          <button class="toolbar-button" id="frontier-start" type="button">立即生成草稿</button>
+          <button class="toolbar-button" id="frontier-refresh" type="button">刷新</button>
+        </div>
+        <p class="dialog-status" id="frontier-status" role="status"></p>
+        <ol class="session-list" id="frontier-runs"></ol>
+    </div>
+  </main>
   <main class="scroll-area admin-home" id="admin-home" hidden>
     <div class="admin-content">
       <h1>站长后台</h1>
@@ -48,7 +75,7 @@
         <section aria-labelledby="admin-content-title">
           <h2 id="admin-content-title">内容管理</h2>
           <button type="button" data-admin-tool="articles-button">站内文章</button>
-          <button type="button" id="admin-frontier">前沿站自动运维</button>
+          <a href="/assistant/columns/">栏目自动运维</a>
         </section>
         <section aria-labelledby="admin-ops-title">
           <h2 id="admin-ops-title">站点运维</h2>
@@ -121,7 +148,7 @@
           <button class="toolbar-button" id="draft-button" type="button">Hugo 草稿</button>
           <button class="toolbar-button" id="articles-button" type="button" data-wizard-only hidden>站内文章</button>
           <button class="toolbar-button" id="tags-button" type="button" data-wizard-only hidden>批量打标</button>
-          <button class="toolbar-button" id="frontier-button" type="button" data-wizard-only hidden>前沿站自动运维</button>
+          <a href="/assistant/columns/" class="toolbar-button" data-wizard-only hidden>栏目自动运维</a>
           <p class="dialog-status" id="frontier-tool-status" hidden></p>
         </section>
         <section class="tool-group" aria-labelledby="assistant-tools-title">
@@ -282,25 +309,7 @@
         <span class="context-hint">仅更新 Hugo 源文件，需另行发布。</span>
       </div>
     </section>
-    <section class="panel-view" id="frontier-dialog" hidden>
-      <header class="dialog-header">
-        <button class="toolbar-button panel-back" type="button" hidden>‹ 返回</button>
-        <h2 id="frontier-heading">巫师前沿站</h2>
-        <button class="toolbar-button panel-close" type="button">关闭</button>
-      </header>
-      <div class="panel-body">
-        <label><input id="frontier-enabled" type="checkbox" role="switch" disabled> 每日自动生成并发布</label>
-        <p class="context-hint">每天北京时间 07:00 采集来源。核验通过后发布，需复核的文章保留为草稿。</p>
-        <p class="dialog-status" id="frontier-next"></p>
-        <div class="dialog-actions">
-          <button class="toolbar-button" id="frontier-start" type="button">立即生成草稿</button>
-          <button class="toolbar-button" id="frontier-refresh" type="button">刷新</button>
-        </div>
-        <p class="dialog-status" id="frontier-status" role="status"></p>
-        <h3>最近任务</h3>
-        <ol class="session-list" id="frontier-runs"></ol>
-      </div>
-    </section>
+
     <section class="panel-view" id="publish-dialog" hidden>
       <header class="dialog-header">
         <button class="toolbar-button panel-back" type="button" hidden>‹ 返回</button>

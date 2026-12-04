@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 COOKIE = "__Secure-wizardj_session"
 SESSION_TTL = 8 * 60 * 60
 ENTRY_PATHS = {
-    "/assistant/admin/", "/assistant/visits/",
+    "/assistant/admin/", "/assistant/columns/", "/assistant/visits/",
     "/assistant", "/assistant/", "/assistant/weixin", "/assistant/weixin/", "/assistant/cf-select/",
 }
 

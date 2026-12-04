@@ -50,7 +50,7 @@ def preview_draft(data):
     tags = metadata.get("tags", [])
     body = text[end:].strip()
     params = metadata.get("params")
-    if isinstance(params, dict) and params.get("author") == "巫师前沿站":
+    if isinstance(params, dict) and params.get("author") in ("巫师前沿站", "书虫漫步", "技术猎手"):
         body = re.sub(r"^> (?:自动来源核验通过，待站长审阅。|自动核验需要人工复核：[^\n]*)\n\s*\n", "", body, count=1)
     if (not isinstance(title, str) or not title.strip() or len(title) > 160
             or any(ord(char) < 32 for char in title) or not body

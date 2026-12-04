@@ -51,6 +51,7 @@ MAX_CONTEXT = 32_000
 PAGES = {
     "/assistant/visits.css": ("visits.css", "text/css; charset=utf-8"),
     "/assistant/": ("chat.html", "text/html; charset=utf-8"),
+    "/assistant/columns/": ("chat.html", "text/html; charset=utf-8"),
     "/assistant/admin/": ("chat.html", "text/html; charset=utf-8"),
     "/assistant/practice.js": ("practice.js", "text/javascript; charset=utf-8"),
     "/assistant/chat.js": ("chat.js", "text/javascript; charset=utf-8"),
@@ -212,6 +213,12 @@ class Handler(BaseHTTPRequestHandler):
         if len(roles) != 1 or roles[0] not in self.server.personas:
             self.send_json(400, {"error": "角色无效"})
             return False
+        if urlsplit(self.path).path.startswith("/assistant/api/frontier/"):
+            channels = params.get("channel", ["frontier"])
+            if len(channels) != 1 or channels[0] not in self.server.columns:
+                self.send_json(400, {"error": "栏目无效"})
+                return False
+            self.column = self.server.columns[channels[0]]
         self.persona = self.server.personas[roles[0]]
         self.role = roles[0]
         self.is_wizard = self.role == "wizard"
@@ -232,8 +239,8 @@ class Handler(BaseHTTPRequestHandler):
     def publication_draft(self, source, identifier):
         if source == "draft":
             return self.persona.drafts.download(identifier)[1]
-        if source == "frontier":
-            return self.server.frontier.download(identifier)[1]
+        if source in self.server.columns:
+            return self.server.columns[source].download(identifier)[1]
         raise ValueError("草稿来源无效")
 
     def publication_available(self):
@@ -289,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
             params = parse_qs(url.query, keep_blank_values=True)
             ids, sources = params.get("id", []), params.get("source", [])
             if (set(params) - {"id", "source", "persona"} or len(ids) != 1 or len(sources) != 1
-                    or not valid_session_id(ids[0]) or sources[0] not in {"draft", "frontier"}):
+                    or not valid_session_id(ids[0]) or sources[0] not in {"draft", *self.server.columns}):
                 self.send_json(400, {"error": "草稿编号或来源无效"})
                 return
             identifier, source = ids[0], sources[0]
@@ -335,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200 if item else 404, item or {"error": "未找到已发布文章"})
         elif path == "/assistant/api/frontier/overview":
             if self.wizard_required():
-                self.send_json(200, self.server.frontier.overview())
+                self.send_json(200, self.column.overview())
         elif path in {"/assistant/api/frontier/run", "/assistant/api/frontier/download"}:
             if not self.wizard_required():
                 return
@@ -344,11 +351,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "试跑编号无效"})
                 return
             if path.endswith("/run"):
-                result = self.server.frontier.status(key)
+                result = self.column.status(key)
                 self.send_json(200 if result else 404, result or {"error": "未找到试跑记录"})
             else:
                 try:
-                    filename, body = self.server.frontier.download(key)
+                    filename, body = self.column.download(key)
                 except (ValueError, FileNotFoundError):
                     self.send_json(404, {"error": "未找到已完成的试跑草稿"})
                     return
@@ -500,15 +507,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 if payload["enabled"] and not self.publication_available():
                     return
-                self.server.frontier.schedule.configure(payload["enabled"])
-                self.send_json(200, self.server.frontier.overview())
+                self.column.schedule.configure(payload["enabled"])
+                self.send_json(200, self.column.overview())
             elif path == "/assistant/api/frontier/start":
                 if not self.wizard_required():
                     return
                 if self.read_json(128):
                     raise ValueError
                 try:
-                    self.send_json(202, self.server.frontier.start())
+                    self.send_json(202, self.column.start())
                 except (BlockingIOError, ValueError) as error:
                     self.send_json(409, {"error": str(error)})
             elif path == "/assistant/api/tags/preview":
@@ -527,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_json(2048)
                 identifier, source, revision = data.get("id"), data.get("source"), data.get("revision")
                 if (set(data) != {"id", "source", "revision"} or not valid_session_id(identifier)
-                        or not isinstance(source, str) or source not in {"draft", "frontier"}
+                        or not isinstance(source, str) or source not in {"draft", *self.server.columns}
                         or not isinstance(revision, str) or len(revision) != 64):
                     raise ValueError
                 draft = self.publication_draft(source, identifier)
@@ -819,7 +826,10 @@ def configure(server, state_path=STATE_DB):
     server.catalog_path = catalog_path
     server.tags = BulkTags(catalog_path)
     server.tag_commit_lock = Lock()
-    server.frontier = FrontierRunner(private_root / "frontier-drafts", IN_FLIGHT)
+    server.columns = {
+        key: FrontierRunner(private_root / f"{key}-drafts", IN_FLIGHT, channel=key)
+        for key in ("frontier", "books", "tech")
+    }
     server.publisher = None
     publish_root = private_root / "publishing"
     key_file = publish_root / "ecs-key"
@@ -842,9 +852,11 @@ def serve(port=8765, state_path=STATE_DB):
                     result = server.publisher.publish(identifier, draft)
                     server.catalog = Catalog(server.catalog_path)
                     return result
-            server.frontier.publish = publish_frontier
-            server.frontier.receipt = server.publisher.publication
-        server.frontier.schedule.serve()
+            for column in server.columns.values():
+                column.publish = publish_frontier
+                column.receipt = server.publisher.publication
+        for column in server.columns.values():
+            column.schedule.serve()
         username = os.environ.get("WIZARDJ_LOGIN_USER")
         hash_file = os.environ.get("WIZARDJ_LOGIN_HASH_FILE")
         server.login = Login(username or "", hash_file) if hash_file else None
