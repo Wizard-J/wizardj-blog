@@ -831,7 +831,7 @@ function addMessage(role, content, timestamp, searches = []) {
   }
   row.append(body);
   conversation.append(row);
-  return {row, text, sources};
+  return {row, text, sources, meta};
 }
 
 function showSession(session) {
@@ -1099,6 +1099,9 @@ form.addEventListener("submit", async (event) => {
           if (isWizard && data.draft && typeof data.draft.id === "string") proposedDraft = data.draft;
           if (isWizard && data.tags && typeof data.tags.id === "string") proposedTags = data.tags;
           if (data.error) throw new Error(data.error);
+          if (data.model_route === "ChatGPT 订阅") {
+            answer.meta.append(" · ChatGPT 订阅");
+          }
           if (data.search && isWizard) {
             clearInterval(thinking);
             status.textContent = "";
@@ -1729,6 +1732,7 @@ if (isWizard) {
       const phase = run.url ? "已发布" : run.error ? "失败 · " + run.error : run.stage || "已生成草稿";
       details.textContent = [run.started && time.format(new Date(run.started)),
         run.edition ? "定时" : "手动", phase,
+        ...Object.entries(run.model_routes || {}).map(([stage, route]) => stage + " · " + route),
         run.source_count && run.source_count + " 篇来源", ...(run.issues || [])].filter(Boolean).join(" · ");
       row.append(title, details);
       if (run.status === "done") {

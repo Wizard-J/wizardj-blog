@@ -4,7 +4,7 @@ import json
 from http.client import HTTPException
 
 from draft_tool import draft_content
-from model_client import ModelError, RESOURCE, request, response_settings
+from model_client import ModelError, QuotaError, routed, RESOURCE, request, response_settings
 from web_search import _public_link
 
 NAMESPACE = "blog"
@@ -87,7 +87,7 @@ def consume(payload, headers):
             elif kind in {"response.failed", "response.incomplete", "error"}:
                 failure = event.get("response", {}).get("error") or event
                 if failure.get("code") in {"insufficient_quota", "credit_balance_exhausted"}:
-                    raise ModelError("OpenAI API 项目额度不可用，请核对所属组织的余额和额度状态")
+                    raise QuotaError("OpenAI API 项目额度不可用，请核对所属组织的余额和额度状态")
                 if failure.get("code") in {"subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable"}:
                     raise ModelError("ChatGPT 套餐额度当前不可用")
                 raise ModelError("ChatGPT 未完成此次工具请求")
@@ -122,7 +122,10 @@ def validated_calls(output):
 
 
 def wizard_stream(messages, catalog):
-    model, bearer = response_settings()
+    yield from routed(lambda model, bearer: _wizard_stream(messages, catalog, model, bearer), response_settings)
+
+
+def _wizard_stream(messages, catalog, model, bearer):
     headers = {**bearer, "Content-Type": "application/json", "Accept": "text/event-stream"}
     instructions = "\n\n".join(m["content"] for m in messages if m["role"] in {"system", "developer"})
     inputs = [m.copy() for m in messages if m["role"] in {"user", "assistant"}]

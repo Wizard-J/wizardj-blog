@@ -15,7 +15,7 @@ from frontier_schedule import BEIJING, FrontierSchedule
 from publisher import PublishError
 from remote_publish import RemotePublishError
 from frontier import collect_sources, generate_article, review_article, revise_article, write_draft
-from model_client import ModelError
+from model_client import ModelError, route_notice
 from state import require_private
 
 
@@ -117,6 +117,7 @@ class FrontierRunner:
 
     def _run(self, state, lock, generation):
         identifier = state["id"]
+        route_token = route_notice.set(lambda label: state.setdefault("model_routes", {}).update({state["stage"]: label}))
         draft_ready = False
         try:
             excluded = set()
@@ -169,6 +170,7 @@ class FrontierRunner:
             state.update(status="done" if draft_ready else "failed", error="任务中断，请查看服务日志。")
         finally:
             try:
+                route_notice.reset(route_token)
                 state["finished"] = datetime.now(BEIJING).isoformat(timespec="seconds")
                 self._save_state(state)
             finally:

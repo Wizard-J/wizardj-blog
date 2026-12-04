@@ -1,4 +1,6 @@
 """Responses client for ChatGPT subscription authorization or a project API key."""
+from contextvars import ContextVar
+import logging
 import datetime as dt
 import fcntl
 from functools import lru_cache
@@ -24,6 +26,46 @@ class ModelError(RuntimeError):
     pass
 
 
+class QuotaError(ModelError):
+    pass
+
+
+route_notice = ContextVar("route_notice", default=None)
+
+
+def routed(run, primary):
+    project = bool(os.getenv("WIZARDJ_OPENAI_API_KEY_FILE"))
+    started = False
+    try:
+        for item in run(*primary()):
+            if not started:
+                report_route("API 项目" if project else "ChatGPT 订阅")
+            started = True
+            yield item
+        return
+    except QuotaError:
+        if started or not project:
+            raise
+    try:
+        token = access_token()
+        model = subscribed_model(token)
+        first = True
+        for item in run(model, {"Authorization": "Bearer " + token}):
+            if first:
+                report_route("ChatGPT 订阅")
+                first = False
+            yield item
+    except ModelError as error:
+        raise ModelError(f"API 额度不足，订阅通道也未完成请求：{error}") from None
+
+
+def report_route(label):
+    logging.getLogger(__name__).warning("模型请求通道 %s", label)
+    callback = route_notice.get()
+    if callback:
+        callback(label)
+
+
 class NoRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -33,13 +75,13 @@ def request(url, data=None, headers=None):
     try:
         return build_opener(NoRedirects()).open(Request(url, data=data, headers=headers or {}), timeout=60)
     except HTTPError as error:
-        if os.getenv("WIZARDJ_OPENAI_API_KEY_FILE"):
+        if headers and "OpenAI-Project" in headers:
             try:
                 code = json.loads(error.read(16_384)).get("error", {}).get("code")
             except (ValueError, AttributeError, OSError):
                 code = None
             if code in {"insufficient_quota", "credit_balance_exhausted"}:
-                raise ModelError("OpenAI API 项目额度不可用，请核对所属组织的余额和额度状态") from None
+                raise QuotaError("OpenAI API 项目额度不可用，请核对所属组织的余额和额度状态") from None
             if error.code in {401, 403}:
                 raise ModelError(f"OpenAI API 密钥或项目权限校验失败（HTTP {error.code}）") from None
             raise ModelError(f"OpenAI API 请求被拒绝（HTTP {error.code}）") from None
@@ -131,7 +173,12 @@ def response_settings():
 
 
 def stream(messages, *, max_tokens):
-    model, bearer = response_settings()
+    yield from routed(lambda model, bearer: _stream(messages, max_tokens, model, bearer), response_settings)
+
+
+def _stream(messages, max_tokens, model, bearer):
+    if "OpenAI-Project" not in bearer:
+        messages = [dict(m, role="developer") if m.get("role") == "system" else m for m in messages]
     payload = json.dumps({
         "model": model, "input": messages, "store": False, "stream": True,
     }).encode()
@@ -169,7 +216,7 @@ def stream(messages, *, max_tokens):
             elif kind in {"response.failed", "response.incomplete", "error"}:
                 detail = event.get("response", {}).get("error") or event
                 if detail.get("code") in {"insufficient_quota", "credit_balance_exhausted"}:
-                    raise ModelError("OpenAI API 项目额度不可用，请核对所属组织的余额和额度状态")
+                    raise QuotaError("OpenAI API 项目额度不可用，请核对所属组织的余额和额度状态")
                 if detail.get("code") in {"subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable"}:
                     raise ModelError("ChatGPT 套餐额度当前不可用")
                 raise ModelError("ChatGPT 未完成此次生成")

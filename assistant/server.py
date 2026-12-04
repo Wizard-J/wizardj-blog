@@ -19,7 +19,7 @@ from draft_tool import DraftTool
 from frontier_runner import FrontierRunner
 from login import ENTRY_PATHS, SESSION_TTL, Login, return_target, session_cookie
 from memory import Memory
-from model_client import ModelError, request, response_settings, stream
+from model_client import route_notice, ModelError, request, response_settings, stream
 from practice import Practice
 from visits import Visits, RANGES
 from publisher import PublishError, Publisher, preview_draft
@@ -733,6 +733,7 @@ class Handler(BaseHTTPRequestHandler):
             context = self.persona.state.get_context()["content"]
             messages = build_messages(session, message, context, self.persona.memory.prompt(message) + self.munger_background(), self.persona.prompt)
             self.send_headers(200, "text/event-stream; charset=utf-8")
+            route_token = route_notice.set(lambda label: self.event(model_route=label))
             try:
                 self.event(session_id=session_id)
                 answer = []
@@ -776,6 +777,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.event(error=str(error))
             except Exception:
                 self.event(error="请求中断，请稍后重试")
+            finally:
+                route_notice.reset(route_token)
         finally:
             IN_FLIGHT.release()
 
