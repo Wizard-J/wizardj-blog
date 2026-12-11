@@ -1,0 +1,8 @@
+{{- $date := .PublishDate -}}
+{{- if $date.IsZero }}{{ $date = .Date }}{{ end -}}
+{{- $day := "" -}}
+{{- if not $date.IsZero -}}
+  {{- $beijing := (time.AsTime "2000-01-01" "Asia/Shanghai").Location -}}
+  {{- $day = ($date.In $beijing).Format "2006-01-02" -}}
+{{- end -}}
+{{- return $day -}}

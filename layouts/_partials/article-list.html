@@ -1,6 +1,6 @@
 <ul class="article-list">
 {{ range .Pages }}
-  <li>{{ with .Date }}<time datetime="{{ .Format "2006-01-02" }}">{{ .Format "2006-01-02" }}</time>{{ end }}
+  <li>{{ with partial "publication-date.html" . }}<time datetime="{{ . }}">{{ . }}</time>{{ end }}
   <a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></li>
 {{ end }}
 </ul>

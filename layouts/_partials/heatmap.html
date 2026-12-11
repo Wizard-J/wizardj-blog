@@ -29,11 +29,9 @@
     </span>
   </div>
   <template class="calendar-data">
-    {{/* Publication dates in the modern archive use Beijing time (UTC+8). */}}
     {{ range . }}
-      {{ $published := .PublishDate }}
-      {{ if $published.IsZero }}{{ $published = .Date }}{{ end }}
-      {{ if not $published.IsZero }}<time datetime="{{ ($published.UTC.Add (time.ParseDuration "8h")).Format "2006-01-02" }}"><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a></time>{{ end }}
+      {{ $page := . }}
+      {{ with partial "publication-date.html" . }}<time datetime="{{ . }}"><a href="{{ $page.RelPermalink }}">{{ $page.LinkTitle }}</a></time>{{ end }}
     {{ end }}
   </template>
   <script src="{{ "heatmap.js" | relURL }}?v={{ substr (sha256 (readFile "static/heatmap.js")) 0 12 }}" defer></script>
