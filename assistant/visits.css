@@ -31,6 +31,10 @@ h2 { font-size: 1.08rem; }
 .filters select:hover { border-color: var(--accent); }
 @supports (appearance: base-select) and selector(::picker(select)) {
   .filters select, .filters select::picker(select) { appearance: base-select; }
+  .filters select {
+    display: flex;
+    align-items: center;
+  }
   .filters select::picker(select) {
     margin-top: 4px;
     border: 1px solid var(--border-strong);
