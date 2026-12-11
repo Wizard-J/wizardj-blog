@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="{{ "blog.css" | relURL }}?v={{ substr (sha256 (readFile "static/blog.css")) 0 12 }}">
   {{ with .OutputFormats.Get "RSS" }}<link rel="alternate" type="application/rss+xml" href="{{ .RelPermalink }}">{{ end }}
 </head>
-<body{{ if or (eq .RelPermalink ("/about/" | relURL)) (and (eq .Kind "taxonomy") (eq .Data.Plural "tags")) }} class="short-page"{{ end }}>
+<body{{ if or (eq .RelPermalink ("/about/" | relURL)) (and (eq .Kind "taxonomy") (eq .Data.Plural "tags")) }} class="short-page"{{ else if and .IsPage (eq .Section "posts") }} class="post-page"{{ end }}>
 <header class="site-header">
   <a class="site-title" href="{{ "/" | relURL }}">{{ site.Title }}</a>
   <nav aria-label="主导航">
