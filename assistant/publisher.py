@@ -36,6 +36,30 @@ def publication_id(value):
     return value
 
 
+def normalize_emphasis_labels(body):
+    """Move label punctuation outside bold markers when it touches the next word."""
+    fence = None
+    lines = []
+    inline = re.compile(
+        r"(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+        r"|(?<![\\*])\*\*([\u3400-\u9fff]{2,24})([：:｜|])\*\*(?=\w)"
+    )
+    for line in body.splitlines(keepends=True):
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)", line)
+        if fence:
+            if (marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                    and not marker[2].strip()):
+                fence = None
+        elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+        elif not line.startswith(("    ", "\t")):
+            line = inline.sub(
+                lambda match: match[0] if match["ticks"] else f"**{match[2]}**{match[3]}", line
+            )
+        lines.append(line)
+    return "".join(lines)
+
+
 def preview_draft(data):
     if not isinstance(data, bytes) or not 0 < len(data) <= MAX_DRAFT_BYTES:
         raise ValueError("草稿为空或超过发布长度限制")
@@ -248,7 +272,7 @@ class Publisher:
                         "slug": identifier, "url": public_path, "draft": False}
             if draft["tags"]:
                 metadata["tags"] = draft["tags"]
-            article = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n\n" + draft["body"] + "\n").encode("utf-8")
+            article = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n\n" + normalize_emphasis_labels(draft["body"]) + "\n").encode("utf-8")
             links = (self.article_link, self.public_link) if self.public_link != self.article_link else (self.article_link,)
             for link in links:
                 baseline = snapshot_digest(self._active(link))
