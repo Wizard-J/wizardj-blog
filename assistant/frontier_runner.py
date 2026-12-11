@@ -148,7 +148,7 @@ class FrontierRunner:
                          sources=[s.candidate.url for s in sources if s.candidate.url in content])
             with tempfile.TemporaryDirectory(prefix=".draft-", dir=self.directory) as staging:
                 draft = Path(staging) / "draft.md"
-                write_draft(draft, title, content, sources, issues, now, self.channel)
+                write_draft(draft, title, content, sources, issues, now, self.channel, state["edition"])
                 with draft.open("rb") as article:
                     os.fsync(article.fileno())
                 os.link(draft, self.directory / self._filename(identifier))
