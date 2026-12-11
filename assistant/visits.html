@@ -6,17 +6,17 @@
   <link rel="stylesheet" href="/assistant/chat.css"><link rel="stylesheet" href="/assistant/visits.css">
 </head>
 <body>
-<header class="app-header"><a class="toolbar-button" href="/assistant/admin/">返回站长后台</a></header>
 <main class="admin-content">
-  <div class="heading">
+  <header class="heading">
+    <a class="back-link" href="/assistant/admin/"><span aria-hidden="true">←</span> 返回站长后台</a>
     <h1>访问记录</h1>
-    <form method="get" aria-label="访问记录筛选">
-      <label>时段<select name="days">{periods}</select></label>
-      <label>来源<select name="source">{sources}</select></label>
-      <label>页面类型<select name="type">{types}</select></label>
-      <button class="new-chat" type="submit">应用筛选</button>
-    </form>
-  </div>
+  </header>
+  <form class="filters" method="get" aria-label="访问记录筛选">
+    <label>时段<select name="days">{periods}</select></label>
+    <label>来源<select name="source">{sources}</select></label>
+    <label>页面类型<select name="type">{types}</select></label>
+    <button class="new-chat" type="submit">应用筛选</button>
+  </form>
   <section class="overview" aria-label="浏览概况">
     <dl><div><dt>页面浏览次数</dt><dd><strong>{total}</strong></dd></div>
       <div><dt>访问过的页面</dt><dd><strong>{pages}</strong></dd></div></dl>

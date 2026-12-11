@@ -62,8 +62,11 @@ def trend_html(buckets, since, step, last):
         bars.append(f'<rect x="{index * width + width * .12:.2f}" y="{84-height:.2f}" '
                     f'width="{width * .76:.2f}" height="{height:.2f}"><title>{label} · {count} 次</title></rect>')
         rows.append(f'<tr><th scope="row">{label}</th><td>{count}</td></tr>')
+    tick_count = min(5, len(points))
+    tick_indices = [round(index * (len(points) - 1) / max(1, tick_count - 1)) for index in range(tick_count)]
+    ticks = "".join(f"<span>{points[index][0]}</span>" for index in tick_indices)
     return (f'{annotation}<svg viewBox="0 0 600 85" preserveAspectRatio="none" aria-hidden="true">{"".join(bars)}</svg>'
-            f'<div class="axis"><span>{points[0][0]}</span><span>{points[-1][0]}</span></div>'
+            f'<div class="axis" aria-hidden="true">{ticks}</div>'
             '<details><summary>查看趋势明细</summary><table><thead><tr><th>时段</th><th>浏览次数</th></tr>'
             f'</thead><tbody>{"".join(rows)}</tbody></table></details>')
 
