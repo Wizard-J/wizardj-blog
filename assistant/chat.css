@@ -85,6 +85,20 @@ button:disabled { opacity: .55; cursor: wait; }
 .message-content > :first-child { margin-top: 0; }
 .message-content > :last-child { margin-bottom: 0; }
 .message-content pre { padding: .75rem; overflow: auto; white-space: pre; border: 1px solid var(--border); border-radius: 8px; }
+.message-table {
+  max-width: 100%;
+  margin-block: 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.message-table table { width: 100%; border-collapse: collapse; white-space: normal; line-height: 1.55; }
+.message-table :is(th, td) { min-width: 7rem; padding: .55rem .75rem; vertical-align: top; text-align: left; }
+.message-table th { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.message-table td { border-top: 1px solid var(--border); }
+.message-table .center { text-align: center; }
+.message-table .right { text-align: right; }
+.message-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .message-content blockquote { margin-inline: 0; padding-inline-start: .8rem; border-inline-start: 3px solid var(--border-strong); }
 .message-content a, .search-result a, .tool-group a { color: var(--accent); text-underline-offset: .18em; }
 .search-results:empty { display: none; }

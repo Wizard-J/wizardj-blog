@@ -679,13 +679,21 @@ function renderInline(node, value) {
   node.append(value.slice(end));
 }
 
+function tableCells(line) {
+  const text = line.trim();
+  if (!/(?<!\\)\|/.test(text)) return [];
+  return text.replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, "|"));
+}
+
 function renderMarkdown(node, value) {
   node.replaceChildren();
   const lines = value.split(/\r?\n/);
   let list = null;
   let paragraph = null;
   let code = null;
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (/^\s*\x60{3}/.test(line)) {
       if (code) {
         code = null;
@@ -700,6 +708,44 @@ function renderMarkdown(node, value) {
     if (code) {
       code.append(line + "\n");
       continue;
+    }
+    const separators = tableCells(lines[index + 1] ?? "");
+    if (separators.length && separators.every(cell => /^:?-+:?$/.test(cell))) {
+      const headers = tableCells(line);
+      if (headers.length === separators.length && !/^ {4}|^\t|^>|^#{1,6}\s/.test(line)) {
+        const wrapper = node.appendChild(document.createElement("div"));
+        wrapper.className = "message-table";
+        wrapper.tabIndex = 0;
+        wrapper.setAttribute("role", "region");
+        wrapper.setAttribute("aria-label", "聊天表格");
+        const table = wrapper.appendChild(document.createElement("table"));
+        const header = table.createTHead().insertRow();
+        const body = table.createTBody();
+        const alignments = separators.map(cell => cell.endsWith(":")
+          ? (cell.startsWith(":") ? "center" : "right") : "left");
+        headers.forEach((text, column) => {
+          const cell = header.appendChild(document.createElement("th"));
+          cell.scope = "col";
+          cell.className = alignments[column];
+          renderInline(cell, text);
+        });
+        index++;
+        while (index + 1 < lines.length) {
+          const next = lines[index + 1];
+          if (/^\s*(?:[-+*]\s|\d+\.\s|[>#]|\x60{3})/.test(next)) break;
+          const cells = tableCells(next);
+          if (!cells.length) break;
+          const row = body.insertRow();
+          alignments.forEach((align, column) => {
+            const cell = row.insertCell();
+            cell.className = align;
+            renderInline(cell, cells[column] ?? "");
+          });
+          index++;
+        }
+        list = paragraph = null;
+        continue;
+      }
     }
     const bullet = line.match(/^\s*(?:([-+*])|(\d+)\.)\s+(.+)/);
     if (bullet) {
