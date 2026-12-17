@@ -7,7 +7,7 @@
   background: #fff;
   --muted: #657475;
   --border: #ecf0f1;
-  --link: #16734f;
+  --link: #4a518e;
   --code: #f8f8f8;
 }
 @media (prefers-color-scheme: dark) {
@@ -16,7 +16,7 @@
     background: #292a2d;
     --muted: #a5a7b0;
     --border: #3b3d42;
-    --link: #65cc9e;
+    --link: #afb9f7;
     --code: #2d2d2d;
   }
 }
@@ -95,10 +95,10 @@ td, th { border: 1px solid var(--border); padding: .25rem .55rem; }
 /* Publication calendar */
 .activity-calendar {
   --heat-0: #ebedf0;
-  --heat-1: #9be9a8;
-  --heat-2: #40c463;
-  --heat-3: #30a14e;
-  --heat-4: #216e39;
+  --heat-1: #dce2f8;
+  --heat-2: #a9b4e7;
+  --heat-3: #7786c8;
+  --heat-4: #4a518e;
   margin: 1.5rem 0 60px;
   font-size: .75rem;
   color: var(--muted);
@@ -106,10 +106,10 @@ td, th { border: 1px solid var(--border); padding: .25rem .55rem; }
 @media (prefers-color-scheme: dark) {
   .activity-calendar {
     --heat-0: #393b40;
-    --heat-1: #0e4429;
-    --heat-2: #006d32;
-    --heat-3: #26a641;
-    --heat-4: #39d353;
+    --heat-1: #414768;
+    --heat-2: #58638e;
+    --heat-3: #7e8cce;
+    --heat-4: #afb9f7;
   }
 }
 .calendar-heading, .calendar-footer { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem 1rem; flex-wrap: wrap; }

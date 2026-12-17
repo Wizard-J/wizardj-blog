@@ -197,6 +197,19 @@ textarea::placeholder { color: var(--muted); }
 @media (prefers-color-scheme: dark) {
   :root[data-persona="wizard"] { --accent: #c0abff; --on-accent: #1a1041; }
 }
+:root[data-theme="admin"] { --accent: #4a518e; --on-accent: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="admin"] { --accent: #afb9f7; --on-accent: #202542; }
+}
+[data-theme="admin"] .toolbar-button:not(:disabled):is(:hover, :focus-visible) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+[data-theme="admin"] :where(.columns-content, .bot-status) :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+[data-theme="admin"] .column-setting input:checked::before { background: var(--on-accent); }
 .article-search { display: flex; gap: 8px; }
 .article-search input { flex: 1; min-width: 0; white-space: normal; font: inherit; }
 .article-search button { flex-shrink: 0; }

@@ -426,6 +426,7 @@ function apiUrl(path) {
 }
 
 document.documentElement.dataset.persona = persona;
+if (isColumns) document.documentElement.dataset.theme = "admin";
 document.title = profile.title;
 document.querySelector("#persona-avatar").src = profile.avatar;
 document.querySelector("#persona-name").textContent = profile.name;

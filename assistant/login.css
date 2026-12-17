@@ -3,12 +3,12 @@
   font: 100%/1.55 Menlo, "Meslo LG", "Microsoft YaHei", "微软雅黑", monospace, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  --background: #f6f8f7;
+  --background: #f5f6fa;
   --surface: #fff;
   --text: #34495e;
-  --muted: #58686a;
-  --border: #7a8988;
-  --accent: #16734f;
+  --muted: #586476;
+  --border: #78849a;
+  --accent: #4a518e;
   --on-accent: #fff;
   --error: #9f1239;
 }
@@ -19,8 +19,8 @@
     --text: #f8fafc;
     --muted: #a5a7b0;
     --border: #81848c;
-    --accent: #65cc9e;
-    --on-accent: #17251f;
+    --accent: #afb9f7;
+    --on-accent: #202542;
     --error: #fda4af;
   }
 }
