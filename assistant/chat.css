@@ -266,11 +266,15 @@ textarea::placeholder { color: var(--muted); }
 
 /* The column button selects task history. The adjacent switch controls publishing. */
 .column-settings { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 12px 0 20px; }
-.column-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 12px; }
+.column-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px 6px 6px; }
 .column-setting + .column-setting { border-top: 1px solid var(--border); }
-.column-setting:has(.column-choice[aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
-.column-choice { flex: 1; min-width: 0; padding: 12px; border: 0; border-inline-start: 3px solid transparent; text-align: start; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
-.column-choice[aria-pressed="true"] { border-inline-start-color: var(--accent); color: var(--accent); }
+.column-choice { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid transparent; border-radius: 8px; text-align: start; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.column-choice:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+.column-choice[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  color: var(--accent);
+}
 .column-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .column-choice span { display: block; margin-top: 3px; color: var(--muted); font-size: .8rem; }
 .column-setting label { display: inline-flex; align-items: center; min-height: 44px; gap: 6px; white-space: nowrap; font-size: .85rem; cursor: pointer; }
@@ -288,7 +292,7 @@ textarea::placeholder { color: var(--muted); }
 .columns-content .column-settings { margin-block: 20px 28px; }
 @media (min-width: 800px) {
   .columns-content .column-settings { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .columns-content .column-setting { display: grid; gap: 0; padding: 0; align-content: start; }
+  .columns-content .column-setting { display: grid; gap: 0; padding: 6px; align-content: start; }
   .columns-content .column-setting + .column-setting { border-top: 0; border-inline-start: 1px solid var(--border); }
-  .columns-content .column-setting label { padding-inline: 15px; }
+  .columns-content .column-setting label { padding-inline: 11px; }
 }
